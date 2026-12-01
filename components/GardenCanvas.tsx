@@ -44,7 +44,7 @@ export default function GardenCanvas({ stage, items, scale, label, character, ou
 
   return (
     <div ref={box} role={editable ? 'group' : 'img'} aria-label={label}
-      className="relative mx-auto overflow-hidden rounded-2xl bg-brand-50"
+      className="relative isolate mx-auto overflow-hidden rounded-2xl bg-brand-50"
       style={{ width: px, height: px, backgroundImage: 'url(/game/v22/garden/garden-bg.png)', backgroundSize: '100% 100%' }}
       onClick={(e) => {
         // 장식을 고른 상태에서 빈 자리를 누르면 그 자리로(그림 가운데가 누른 곳에 오게)
