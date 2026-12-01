@@ -12,7 +12,7 @@ export const POST = handle(async (req: NextRequest, { params }: { params: { id: 
   const g = await guardAdminWrite(req)
   if (g) return g
   if (!UUID_RE.test(params.id)) return fail(400, '요청 형식이 올바르지 않아요.')
-  const body = await readJson<{ departmentId?: string | null; startDate?: string }>(req)
+  const body = await readJson<{ departmentId?: string | null; startDate?: string; correct?: boolean }>(req)
   const departmentId = body?.departmentId ?? null
   if (departmentId !== null && !UUID_RE.test(departmentId)) return fail(400, '부서를 다시 골라주세요.')
   const startDate = body?.startDate ?? kstToday()
@@ -27,6 +27,20 @@ export const POST = handle(async (req: NextRequest, { params }: { params: { id: 
   }
   const { data: open } = await db.from('employee_departments').select('*').eq('employee_id', params.id).is('end_date', null).maybeSingle()
   if (open && open.department_id === departmentId) return ok({ unchanged: true })
+
+  // 바로잡기(correct) — 처음부터 잘못 넣은 소속을 고침. 이동 이력을 만들지 않고 지금 줄의 부서만 바꿈
+  if (body?.correct === true && open) {
+    if (departmentId) {
+      const { data, error } = await db.from('employee_departments').update({ department_id: departmentId }).eq('id', open.id).select('*').single()
+      if (error) throw new Error('DEPT_CORRECT_FAILED')
+      await writeAudit({ table: 'employee_departments', recordId: params.id, action: 'update', actorType: 'admin', before: open, after: { ...data, mode: 'correct' } })
+      return ok({ assignment: data })
+    }
+    const { error } = await db.from('employee_departments').delete().eq('id', open.id)
+    if (error) throw new Error('DEPT_CORRECT_FAILED')
+    await writeAudit({ table: 'employee_departments', recordId: params.id, action: 'delete', actorType: 'admin', before: open, after: { mode: 'correct' } })
+    return ok({ assignment: null })
+  }
   if (open && startDate <= open.start_date) return fail(400, `현재 부서 시작일(${open.start_date})보다 뒤 날짜로 정해주세요.`)
 
   if (open) {

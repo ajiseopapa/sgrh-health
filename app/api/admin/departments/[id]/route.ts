@@ -5,7 +5,7 @@ import { fail, guardAdminWrite, handle, ok, readJson, writeAudit } from '@/lib/s
 
 export const dynamic = 'force-dynamic'
 
-// 관리자: 부서 이름·순서 변경. 부서 삭제는 두지 않음(과거 부서 이력 보존)
+// 관리자: 부서 이름·순서 변경. 지우기는 소속 이력이 없는 부서만(아래 DELETE), 있으면 합치기(merge)
 export const PATCH = handle(async (req: NextRequest, { params }: { params: { id: string } }) => {
   const g = await guardAdminWrite(req)
   if (g) return g
@@ -30,4 +30,20 @@ export const PATCH = handle(async (req: NextRequest, { params }: { params: { id:
   if (error) return fail(400, error.code === '23505' ? '이미 있는 부서 이름이에요.' : '수정하지 못했어요.')
   await writeAudit({ table: 'departments', recordId: params.id, action: 'update', actorType: 'admin', before, after: data })
   return ok({ department: data })
+})
+
+// 관리자: 부서 지우기 — 소속 이력이 하나도 없는 부서만(있으면 '합치기'를 씀). 인사팀 인원 자료는 함께 지워짐
+export const DELETE = handle(async (req: NextRequest, { params }: { params: { id: string } }) => {
+  const g = await guardAdminWrite(req)
+  if (g) return g
+  if (!UUID_RE.test(params.id)) return fail(400, '요청 형식이 올바르지 않아요.')
+  const db = serverDb()
+  const { data: before } = await db.from('departments').select('*').eq('id', params.id).maybeSingle()
+  if (!before) return fail(404, '부서를 찾을 수 없어요.')
+  const { count } = await db.from('employee_departments').select('id', { count: 'exact', head: true }).eq('department_id', params.id)
+  if ((count ?? 0) > 0) return fail(400, '이 부서에 소속됐던 직원이 있어요. 다른 부서로 합쳐 주세요.')
+  const { error } = await db.from('departments').delete().eq('id', params.id)
+  if (error) throw new Error('DEPT_DELETE_FAILED')
+  await writeAudit({ table: 'departments', recordId: params.id, action: 'delete', actorType: 'admin', before })
+  return ok({ deleted: true })
 })

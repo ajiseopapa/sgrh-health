@@ -1,14 +1,15 @@
 'use client'
 
-// 관리자: 부서 만들기·이름 바꾸기 + 인사팀이 확인한 월별 부서 인원 입력
+// 관리자: 부서 만들기·이름 바꾸기·합치기·지우기 + 인사팀이 확인한 월별 부서 인원 입력
 // 인원은 직원 수나 배정 인원으로 추정하지 않습니다. 입력한 달만 부서 참여율을 계산하고, 없으면 "인원 정보 없음".
 import { useEffect, useState } from 'react'
 import { api } from '@/lib/api'
+import { useDialog } from '@/lib/dialog'
 import { Empty, Loading, Notice } from '@/lib/ui'
 import { SHOW_DEPT_GARDEN } from '@/lib/game'
 
 interface Head { year_month: string; headcount: number; source: string | null; updated_at: string }
-interface Dept { id: string; name: string; sort_order: number; members: number; headcount: Head | null; headcounts: Head[] }
+interface Dept { id: string; name: string; sort_order: number; members: number; memberNames?: string[]; headcount: Head | null; headcounts: Head[] }
 interface Mismatch { id: string; name: string; participants: number; headcount: number | null }
 interface GardenNotice { departmentId: string; name: string; status: 'no_headcount' | 'check_needed'; participants: number; headcount: number | null }
 
@@ -24,6 +25,8 @@ export default function DepartmentManager() {
   const [hc, setHc] = useState('')
   const [src, setSrc] = useState('')
   const [rename, setRename] = useState('')
+  const [mergeInto, setMergeInto] = useState('')
+  const dialog = useDialog()
 
   async function load() {
     const r = await api<{ yearMonth: string; departments: Dept[]; mismatches: Mismatch[] }>('/api/admin/departments')
@@ -52,6 +55,7 @@ export default function DepartmentManager() {
     setHc(h ? String(h.headcount) : '')
     setSrc(h?.source ?? '')
     setRename(d.name)
+    setMergeInto('')
     setMsg(null)
   }
 
@@ -69,6 +73,33 @@ export default function DepartmentManager() {
     await load()
     const shown = rename.trim() || d.name
     setMsg({ tone: 'success', text: clear ? `${shown} ${ym} 인원 자료를 지웠어요.` : `${shown} ${ym} 인원을 저장했어요.` })
+  }
+
+  // 잘못 만든 부서(예: 엑셀 분류 이름)의 직원을 다른 부서로 옮기고 이 부서는 지움 — 이동 이력 없이 처음부터 그 부서로
+  async function merge(d: Dept) {
+    const into = list?.find((x) => x.id === mergeInto)
+    if (!into) return
+    const yes = await dialog.confirm({
+      title: `'${d.name}'을 '${into.name}'에 합칠까요?`,
+      message: `${d.name} 소속 ${d.members}명(지난 이력 포함)을 처음부터 ${into.name} 소속으로 바꾸고, ${d.name} 부서는 지워요. 이 부서의 인사팀 인원 자료도 함께 지워져요.`,
+      confirmText: '합치기',
+    })
+    if (!yes) return
+    const r = await api<{ moved: number; into: string }>(`/api/admin/departments/${d.id}/merge`, { method: 'POST', body: { intoId: into.id } })
+    if (!r.ok) { setMsg({ tone: 'error', text: r.message }); return }
+    setEditing(null)
+    await load()
+    setMsg({ tone: 'success', text: `${d.name} → ${r.data.into}: ${r.data.moved}명을 옮기고 부서를 지웠어요.` })
+  }
+
+  async function remove(d: Dept) {
+    const yes = await dialog.confirm({ title: `'${d.name}' 부서를 지울까요?`, message: '소속 직원이 없는 부서만 지울 수 있어요. 인사팀 인원 자료도 함께 지워져요.', confirmText: '지우기' })
+    if (!yes) return
+    const r = await api(`/api/admin/departments/${d.id}`, { method: 'DELETE' })
+    if (!r.ok) { setMsg({ tone: 'error', text: r.message }); return }
+    setEditing(null)
+    await load()
+    setMsg({ tone: 'success', text: `${d.name} 부서를 지웠어요.` })
   }
 
   return (
@@ -129,8 +160,13 @@ export default function DepartmentManager() {
                       <p className="mt-0.5 text-[13px] text-ink-600">
                         배정 {d.members}명 · {h ? <>인사팀 {h.headcount}명 <span className="text-ink-500">({h.source})</span></> : <span className="font-semibold">인원 정보 없음</span>}
                       </p>
+                      {(d.memberNames ?? []).length > 0 && (
+                        <p className="mt-1 break-keep text-[13px] leading-relaxed text-ink-500">
+                          {d.memberNames!.slice(0, 15).join(', ')}{d.memberNames!.length > 15 ? ` 외 ${d.memberNames!.length - 15}명` : ''}
+                        </p>
+                      )}
                     </div>
-                    <button onClick={() => open(d)} className="pill-action -mr-2.5 shrink-0 text-ink-700">{h ? '수정' : '인원 입력'}</button>
+                    <button onClick={() => open(d)} className="pill-action -mr-2.5 shrink-0 text-ink-700">수정</button>
                   </div>
                   {editing === d.id && (
                     <div className="mt-3 space-y-2 border-l-2 border-ink-900 pl-3">
@@ -149,6 +185,18 @@ export default function DepartmentManager() {
                         <button onClick={() => saveHead(d)} className="btn-primary flex-1">저장</button>
                         {h && <button onClick={() => saveHead(d, true)} className="btn-secondary">이 달 인원 지우기</button>}
                         <button onClick={() => setEditing(null)} className="btn-secondary">취소</button>
+                      </div>
+                      <div className="space-y-2 border-t border-line pt-3">
+                        <p className="text-[13px] font-bold text-ink-900">없는 부서라면 — 다른 부서로 합치기</p>
+                        <p className="text-[12px] leading-relaxed text-ink-500">이 부서 직원을 처음부터 고른 부서 소속으로 바꾸고, 이 부서는 지워요. 부서 이동 이력은 생기지 않아요.</p>
+                        <div className="flex gap-2">
+                          <select value={mergeInto} onChange={(e) => setMergeInto(e.target.value)} className="input-field flex-1 py-2" aria-label="합칠 부서">
+                            <option value="">합칠 부서 고르기</option>
+                            {list.filter((x) => x.id !== d.id).map((x) => <option key={x.id} value={x.id}>{x.name} ({x.members}명)</option>)}
+                          </select>
+                          <button onClick={() => merge(d)} disabled={!mergeInto} className="btn-secondary w-auto px-4">합치기</button>
+                        </div>
+                        {d.members === 0 && <button onClick={() => remove(d)} className="pill-action -ml-2.5 text-red-700">이 부서 지우기</button>}
                       </div>
                     </div>
                   )}

@@ -51,6 +51,7 @@ export default function EmployeeManager() {
   const [mode, setMode] = useState<{ id: string; kind: 'dept' | 'retire' } | null>(null)
   const [deptChoice, setDeptChoice] = useState('')
   const [actDate, setActDate] = useState(seoulToday())
+  const [deptFix, setDeptFix] = useState(true) // true = 잘못 넣은 소속 바로잡기(이력 없음), false = 부서 이동(적용일부터)
 
   async function fetchList() {
     setLoading(true)
@@ -69,11 +70,12 @@ export default function EmployeeManager() {
     setMode({ id: emp.id, kind })
     setDeptChoice(emp.department?.id ?? '')
     setActDate(seoulToday())
+    setDeptFix(true)
     setError('')
   }
 
   async function saveDept(emp: AdminEmployee) {
-    const r = await api(`/api/admin/employees/${emp.id}/department`, { method: 'POST', body: { departmentId: deptChoice || null, startDate: actDate } })
+    const r = await api(`/api/admin/employees/${emp.id}/department`, { method: 'POST', body: { departmentId: deptChoice || null, startDate: actDate, correct: deptFix && !!emp.department } })
     if (!r.ok) { setError(r.message); return }
     setMode(null)
     fetchList()
@@ -332,9 +334,19 @@ export default function EmployeeManager() {
                               <option value="">부서 없음(배정 끝내기)</option>
                               {depts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                             </select>
-                            <label className="flex items-center gap-2 text-[14px] text-ink-700">적용일
-                              <input type="date" value={actDate} onChange={(e) => setActDate(e.target.value)} className="input-field w-auto py-2" />
-                            </label>
+                            {emp.department && (
+                              <div role="radiogroup" aria-label="바꾸는 이유" className="flex flex-wrap gap-2">
+                                <button type="button" role="radio" aria-checked={deptFix} className="chip" onClick={() => setDeptFix(true)}>잘못 넣은 소속 바로잡기</button>
+                                <button type="button" role="radio" aria-checked={!deptFix} className="chip" onClick={() => setDeptFix(false)}>부서 이동</button>
+                              </div>
+                            )}
+                            {emp.department && deptFix ? (
+                              <p className="text-[13px] text-ink-500">처음부터 고른 부서였던 것으로 고쳐요. 이동 이력은 남지 않아요.</p>
+                            ) : (
+                              <label className="flex items-center gap-2 text-[14px] text-ink-700">적용일
+                                <input type="date" value={actDate} onChange={(e) => setActDate(e.target.value)} className="input-field w-auto py-2" />
+                              </label>
+                            )}
                             {depts.length === 0 && <p className="text-[13px] text-ink-500">먼저 &apos;부서&apos; 메뉴에서 부서를 만들어 주세요.</p>}
                             <div className="flex gap-2">
                               <button onClick={() => saveDept(emp)} className="btn-primary flex-1">저장</button>

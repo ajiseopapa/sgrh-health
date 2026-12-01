@@ -21,6 +21,15 @@ export const GET = handle(async () => {
   ])
   const members = new Map<string, number>()
   for (const o of open ?? []) members.set(o.department_id, (members.get(o.department_id) ?? 0) + 1)
+  // 부서별 지금 소속 직원 이름(잘못 분류된 부서를 찾아 합치기 위해). 퇴사자는 표시
+  const emps = await readAllRows<{ id: string; name: string; left_at: string | null }>(() => db.from('employees').select('id, name, left_at'), ['id'])
+  const empById = new Map(emps.map((e) => [e.id, e]))
+  const names = new Map<string, string[]>()
+  for (const o of open ?? []) {
+    const e = empById.get(o.employee_id)
+    if (!e) continue
+    names.set(o.department_id, [...(names.get(o.department_id) ?? []), e.left_at ? `${e.name}(퇴사)` : e.name])
+  }
   // 이번 달 참여 인원이 인사팀 인원보다 많은 부서 = 자료 불일치 경고 (원래 값은 그대로 보여줌)
   const month = await departmentRanking(db, 'month')
   const mismatches = month.departments
@@ -32,6 +41,7 @@ export const GET = handle(async () => {
     departments: (depts ?? []).map((d) => ({
       ...d,
       members: members.get(d.id) ?? 0,
+      memberNames: (names.get(d.id) ?? []).sort((a, b) => a.localeCompare(b, 'ko')),
       headcount: (heads ?? []).find((h) => h.department_id === d.id && h.year_month === ym) ?? null,
       headcounts: (heads ?? []).filter((h) => h.department_id === d.id).slice(0, 6),
     })),
