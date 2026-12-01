@@ -9,7 +9,7 @@ import { Empty, Loading, Notice } from '@/lib/ui'
 import ChallengeAwards, { Achiever } from '@/components/ChallengeAwards'
 
 type Metric = 'sessions' | 'minutes' | 'active_days'
-interface Row { id: string; title: string; description: string | null; metric: Metric; target: number; start_date: string; end_date: string; closed?: boolean; status: 'upcoming' | 'active' | 'ended'; participants: number; achieved: number; creator?: string | null; creatorId?: string | null; meetup?: string | null; achievers?: Achiever[] }
+interface Row { id: string; title: string; description: string | null; metric: Metric; target: number; start_date: string; end_date: string; closed?: boolean; status: 'upcoming' | 'active' | 'ended'; participants: number; achieved: number; creator?: string | null; creatorId?: string | null; award?: boolean; meetup?: string | null; achievers?: Achiever[] }
 const STATUS = { active: '진행 중', upcoming: '시작 전', ended: '끝남' } as const
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date())
 const plus = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10) }
@@ -55,7 +55,8 @@ export default function ChallengeManager() {
   return (
     <div className="space-y-6">
       <div className="space-y-3">
-        <p className="text-[15px] font-bold text-ink-900">챌린지 열기</p>
+        <p className="text-[15px] font-bold text-ink-900">시상 챌린지 열기</p>
+        <p className="text-[13px] leading-relaxed text-ink-500">여기서 연 챌린지는 직원 화면에 🏆 시상 챌린지로 보이고, 아래 챌린지 시상에 들어가요. 직원이 연 챌린지는 시상에서 빠져요.</p>
         <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={40} placeholder="이름 (예: 11월 걷기 2주)" className="input-field" aria-label="챌린지 이름" />
         <input value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={200} placeholder="한 줄 설명 (선택)" className="input-field" aria-label="설명" />
         <div role="radiogroup" aria-label="목표 기준" className="flex flex-wrap gap-2">
@@ -87,7 +88,7 @@ export default function ChallengeManager() {
               <li key={c.id} className="py-3.5">
                 <p className="text-[13px] font-semibold tabular-nums text-ink-500">{STATUS[c.status]}{c.closed ? '(일찍 끝냄)' : ''} · {c.start_date} ~ {c.end_date}</p>
                 <p className="mt-0.5 text-[15px] font-bold text-ink-900">{c.title}</p>
-                <p className="mt-0.5 text-[13px] text-ink-500">{c.creator ? `${c.creator} 님이 엶` : '관리자가 엶'}{c.meetup ? ` · 모임: ${c.meetup}` : ''}</p>
+                <p className="mt-0.5 text-[13px] text-ink-500">{c.award ? '🏆 시상 챌린지(관리자가 엶)' : `${c.creator ?? '직원'} 님이 엶 · 시상 없음`}{c.meetup ? ` · 모임: ${c.meetup}` : ''}</p>
                 <p className="mt-0.5 text-[13px] text-ink-600">
                   {METRIC_LABEL[c.metric]} {c.target}{METRIC_UNIT[c.metric]} · 참여 {c.participants}명 · 달성 {c.achieved}명
                 </p>

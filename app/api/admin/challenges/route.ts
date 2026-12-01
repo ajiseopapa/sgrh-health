@@ -45,6 +45,7 @@ export const GET = handle(async () => {
         ...c, status: challengeStatus(c, today), participants: ps.length, achieved: winners.length,
         creator: by ? names.get(by) ?? '퇴사·삭제된 직원' : null,
         creatorId: by ?? null,
+        award: !by,
         achievers: winners
           .map((p) => people.get(p.employee_id))
           .filter((x): x is NonNullable<typeof x> => !!x)

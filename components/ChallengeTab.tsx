@@ -228,6 +228,7 @@ function ChallengePanel({ eng, onJoined }: { eng: EngState; onJoined: () => void
                 <p className="text-[13px] font-semibold tabular-nums text-ink-500">
                   <span className={c.status === 'active' ? 'text-brand-700' : ''}>{STATUS_LABEL[c.status]}</span> · {md(c.start_date)}–{md(c.end_date)} · {c.participants}명 참여
                 </p>
+                {c.award && <p className="mt-2 inline-flex rounded-full bg-brand-50 px-2.5 py-1 text-[12px] font-bold text-brand-700">🏆 시상 챌린지</p>}
                 <h3 className="mt-1.5 text-[20px] font-extrabold leading-snug tracking-[-0.02em] text-ink-900">{c.title}</h3>
                 <p className="mt-1 text-[14px] text-ink-600">
                   {METRIC_LABEL[c.metric]} {c.metric === 'minutes' ? fmtMinutes(c.target) : `${c.target}${unit}`}
@@ -329,6 +330,7 @@ function ChallengeForm({ edit, onCancel, onDone }: { edit?: PublicChallenge; onC
   return (
     <div className="space-y-4 rounded-2xl border border-line p-4">
       <p className="text-[16px] font-bold text-ink-900">{edit ? '챌린지 고치기' : '챌린지 열기'}</p>
+      {!edit && <p className="-mt-2 text-[13px] leading-relaxed text-ink-500">같이 운동할 사람을 모으는 챌린지예요. 상품이 걸린 🏆 시상 챌린지는 관리자가 열어요.</p>}
       <label className="block text-[13px] font-semibold text-ink-600">이름
         <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={40} placeholder="예: 저녁반 달리기 모집" className="input-field mt-1" />
       </label>

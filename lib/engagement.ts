@@ -23,7 +23,7 @@ export interface Engagement {
 export interface ChallengeItem {
   id: string; title: string; description: string | null; metric: 'sessions' | 'minutes' | 'active_days'; target: number
   start_date: string; end_date: string; status: 'upcoming' | 'active' | 'ended'; participants: number
-  meetup: string | null; creator: string | null; mine: boolean
+  meetup: string | null; creator: string | null; mine: boolean; award?: boolean
   joined?: boolean; progress?: number | null; members?: string[]
 }
 

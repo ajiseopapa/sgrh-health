@@ -11,6 +11,7 @@ export interface ListedChallenge extends ChallengeRow {
   meetup: string | null
   creator: string | null // 연 직원 이름(관리자가 연 챌린지는 null)
   mine: boolean          // 내가 연 챌린지
+  award: boolean         // 시상 챌린지 = 관리자가 연 챌린지(직원이 연 건 시상 없음)
   joined?: boolean
   progress?: number | null
   members?: string[]     // 로그인했을 때만: 참여자 이름(먼저 참여한 순)
@@ -52,6 +53,7 @@ export async function listChallenges(
       meetup: meetup ?? null,
       creator: created_by ? names.get(created_by) ?? null : null,
       mine: !!viewer && created_by === viewer.employeeId,
+      award: !created_by,
       ...(viewer
         ? {
             joined,

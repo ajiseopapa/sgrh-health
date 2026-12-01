@@ -1,7 +1,8 @@
 'use client'
 
 // 관리자: 챌린지 시상 도우미 — 끝난 챌린지를 달(끝난 날 기준)로 묶어
-// 완주상 명단 · 모임상(달성자 가장 많은 챌린지) · 개설자상 · 행운상 추첨을 보여 준다.
+// 완주상 명단 · 모임상(달성자 가장 많은 챌린지) · 행운상 추첨을 보여 준다.
+// 시상은 관리자가 연 챌린지(award)만 — 직원이 연 챌린지는 모임용이라 시상에서 뺀다.
 // 추첨은 이 화면에서만 하고 저장하지 않는다(결과는 복사해서 공지).
 import { useMemo, useState } from 'react'
 import { Empty, Notice } from '@/lib/ui'
@@ -9,7 +10,7 @@ import { Empty, Notice } from '@/lib/ui'
 export interface Achiever { id: string; name: string; number: string; dept: string | null; retired: boolean }
 export interface AwardChallenge {
   id: string; title: string; start_date: string; end_date: string; status: 'upcoming' | 'active' | 'ended'
-  participants: number; achieved: number; creator?: string | null; creatorId?: string | null; achievers?: Achiever[]
+  participants: number; achieved: number; creator?: string | null; creatorId?: string | null; award?: boolean; achievers?: Achiever[]
 }
 
 const days = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000) + 1
@@ -27,7 +28,7 @@ function pick<T>(pool: T[], n: number, key: (x: T) => string): T[] {
 }
 
 export default function ChallengeAwards({ list }: { list: AwardChallenge[] }) {
-  const ended = list.filter((c) => c.status === 'ended')
+  const ended = list.filter((c) => c.status === 'ended' && c.award)
   const months = Array.from(new Set(ended.map((c) => c.end_date.slice(0, 7)))).sort().reverse()
   const [month, setMonth] = useState<string | null>(null)
   const ym = month ?? months[0] ?? null
@@ -53,11 +54,10 @@ export default function ChallengeAwards({ list }: { list: AwardChallenge[] }) {
     const finishers = Array.from(people.values()).sort((a, b) => b.wins.length - a.wins.length || a.name.localeCompare(b.name, 'ko'))
     const top = Math.max(0, ...counted.map((c) => c.achieved))
     const groups = top > 0 ? counted.filter((c) => c.achieved === top) : []
-    const openers = counted.filter((c) => c.creatorId && c.achieved >= 3)
-    return { inMonth, why, counted, finishers, groups, openers }
+    return { inMonth, why, counted, finishers, groups }
   }, [ended, ym, minPeople, minDays])
 
-  if (!ym) return <Empty title="끝난 챌린지가 아직 없어요." />
+  if (!ym) return <Empty title="끝난 시상 챌린지가 아직 없어요." desc="시상은 관리자가 연 챌린지만 해요. 직원이 연 챌린지는 빠져요." />
 
   async function copy(label: string, text: string) {
     try { await navigator.clipboard.writeText(text); setCopied(label) } catch { setCopied(null) }
@@ -85,7 +85,7 @@ export default function ChallengeAwards({ list }: { list: AwardChallenge[] }) {
           <button type="button" role="checkbox" aria-checked={minPeople} className="chip" onClick={() => { setMinPeople(!minPeople); setDrawn(null) }}>참여 3명 이상만</button>
           <button type="button" role="checkbox" aria-checked={minDays} className="chip" onClick={() => { setMinDays(!minDays); setDrawn(null) }}>기간 2주 이상만</button>
         </div>
-        <p className="mt-2 text-[13px] leading-relaxed text-ink-500">진행 중인 챌린지는 끝난 다음에 여기 나와요. 퇴사한 직원은 명단과 추첨에서 빠져요.</p>
+        <p className="mt-2 text-[13px] leading-relaxed text-ink-500">관리자가 연 챌린지만 시상해요(직원이 연 챌린지는 빠짐). 진행 중인 챌린지는 끝난 다음에 나와요. 퇴사한 직원은 명단과 추첨에서 빠져요.</p>
       </div>
 
       <div>
@@ -163,18 +163,6 @@ export default function ChallengeAwards({ list }: { list: AwardChallenge[] }) {
           </div>
         ))}
         {view.groups.length > 1 && <Notice tone="info">달성 인원이 같은 챌린지가 {view.groups.length}개예요. 달성률이나 공동 수상으로 정해 주세요.</Notice>}
-      </section>
-
-      <section>
-        <p className="text-[15px] font-bold text-ink-900">개설자상</p>
-        <p className="text-[13px] text-ink-500">직원이 연 챌린지 중 달성자 3명 이상</p>
-        {view.openers.length === 0 ? <p className="mt-2 text-[14px] text-ink-500">해당하는 사람이 없어요.</p> : (
-          <ul className="mt-2 space-y-1">
-            {view.openers.map((c) => (
-              <li key={c.id} className="text-[14px] text-ink-900"><b>{c.creator}</b> <span className="text-ink-500">— {c.title} (달성 {c.achieved}명)</span></li>
-            ))}
-          </ul>
-        )}
       </section>
     </div>
   )
