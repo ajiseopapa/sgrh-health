@@ -8,6 +8,7 @@ import RecordTab from '@/components/RecordTab'
 import ChallengeTab, { type Panel } from '@/components/ChallengeTab'
 import GardenPanel from '@/components/GardenPanel'
 import SettingsPanel from '@/components/SettingsPanel'
+import ProfileHead from '@/components/ProfileHead'
 import AdminPasswordModal from '@/components/AdminPasswordModal'
 import AnnouncementsModal, { useHasUnreadAnnouncements } from '@/components/AnnouncementsModal'
 import SuggestionModal, { useHasNewSuggestions } from '@/components/SuggestionModal'
@@ -117,7 +118,7 @@ function AppShell() {
         {tab === 'record'    && <RecordTab    key={`record-${refreshKey}`} />}
         {tab === 'challenge' && <ChallengeTab key={`challenge-${refreshKey}-${challengePanel}`} initialPanel={challengePanel} />}
         {tab === 'garden'    && <div key={`garden-${refreshKey}`}><PageHead title="정원" /><GardenPanel /></div>}
-        {tab === 'profile'   && <div key={`profile-${refreshKey}`}><PageHead title="프로필" /><GardenPanel view="profile" /></div>}
+        {tab === 'profile'   && <div key={`profile-${refreshKey}`}><ProfileHead /><GardenPanel view="profile" /></div>}
         {tab === 'feed'      && <FeedTab      key={`feed-${refreshKey}`} />}
         </div>
       </main>
