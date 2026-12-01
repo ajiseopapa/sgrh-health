@@ -37,3 +37,8 @@ export const OPEN_LIMIT = {
 export function isMissingColumn(code?: string) {
   return code === '42703' || code === 'PGRST204'
 }
+
+/** 마이그레이션 전 DB에서 새 표·칸이 없을 때 나는 오류(표 42P01·PGRST205, 칸 42703·PGRST204) */
+export function isMissingSchema(code?: string) {
+  return isMissingColumn(code) || code === '42P01' || code === 'PGRST205'
+}

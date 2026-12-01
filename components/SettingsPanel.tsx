@@ -50,7 +50,7 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
           </nav>
 
           <div className="flex-1 overflow-auto px-5 pb-10 pt-5 lg:px-8 lg:pt-6">
-            <div className="lg:max-w-[720px]">
+            <div className={section === 'departments' ? '' : 'lg:max-w-[720px]'}>
               {section === 'employees' && <EmployeeManager />}
               {section === 'departments' && <DepartmentManager />}
               {section === 'challenges' && <ChallengeManager />}
