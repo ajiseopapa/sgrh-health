@@ -23,12 +23,33 @@ export const GET = handle(async () => {
   const creatorIds = Array.from(new Set(list.map((c) => (c as { created_by?: string | null }).created_by).filter((x): x is string => !!x)))
   const names = new Map<string, string>()
   if (creatorIds.length) for (const e of (await db.from('employees').select('id, name').in('id', creatorIds)).data ?? []) names.set(e.id, e.name)
+  // 시상용: 달성자 이름·사번·지금 부서(퇴사자는 표시만, 추첨에서 뺌)
+  const partIds = Array.from(new Set(parts.map((p) => p.employee_id)))
+  const people = new Map<string, { id: string; name: string; number: string; dept: string | null; retired: boolean }>()
+  if (partIds.length) {
+    const [emps, open, depts] = await Promise.all([
+      readAllRows<{ id: string; name: string; employee_number: string; left_at: string | null }>(() => db.from('employees').select('id, name, employee_number, left_at').in('id', partIds), ['id']),
+      readAllRows<{ employee_id: string; department_id: string }>(() => db.from('employee_departments').select('employee_id, department_id').is('end_date', null).in('employee_id', partIds), ['employee_id']),
+      db.from('departments').select('id, name').then((r) => (r.data ?? []) as { id: string; name: string }[]),
+    ])
+    const deptName = new Map(depts.map((d) => [d.id, d.name]))
+    const deptOf = new Map(open.map((o) => [o.employee_id, deptName.get(o.department_id) ?? null]))
+    for (const e of emps) people.set(e.id, { id: e.id, name: e.name, number: e.employee_number, dept: deptOf.get(e.id) ?? null, retired: !!e.left_at })
+  }
   return ok({
     challenges: list.map((c) => {
       const ps = parts.filter((p) => p.challenge_id === c.id)
-      const achieved = ps.filter((p) => challengeProgress(c, credits.filter((x) => x.employeeId === p.employee_id), today) >= c.target).length
+      const winners = ps.filter((p) => challengeProgress(c, credits.filter((x) => x.employeeId === p.employee_id), today) >= c.target)
       const by = (c as { created_by?: string | null }).created_by
-      return { ...c, status: challengeStatus(c, today), participants: ps.length, achieved, creator: by ? names.get(by) ?? '퇴사·삭제된 직원' : null }
+      return {
+        ...c, status: challengeStatus(c, today), participants: ps.length, achieved: winners.length,
+        creator: by ? names.get(by) ?? '퇴사·삭제된 직원' : null,
+        creatorId: by ?? null,
+        achievers: winners
+          .map((p) => people.get(p.employee_id))
+          .filter((x): x is NonNullable<typeof x> => !!x)
+          .sort((x, y) => x.name.localeCompare(y.name, 'ko')),
+      }
     }),
   })
 })

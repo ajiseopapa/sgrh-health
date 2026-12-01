@@ -6,9 +6,10 @@ import { api } from '@/lib/api'
 import { useDialog } from '@/lib/dialog'
 import { METRIC_LABEL, METRIC_UNIT } from '@/lib/engagement'
 import { Empty, Loading, Notice } from '@/lib/ui'
+import ChallengeAwards, { Achiever } from '@/components/ChallengeAwards'
 
 type Metric = 'sessions' | 'minutes' | 'active_days'
-interface Row { id: string; title: string; description: string | null; metric: Metric; target: number; start_date: string; end_date: string; closed?: boolean; status: 'upcoming' | 'active' | 'ended'; participants: number; achieved: number; creator?: string | null; meetup?: string | null }
+interface Row { id: string; title: string; description: string | null; metric: Metric; target: number; start_date: string; end_date: string; closed?: boolean; status: 'upcoming' | 'active' | 'ended'; participants: number; achieved: number; creator?: string | null; creatorId?: string | null; meetup?: string | null; achievers?: Achiever[] }
 const STATUS = { active: '진행 중', upcoming: '시작 전', ended: '끝남' } as const
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date())
 const plus = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10) }
@@ -24,6 +25,7 @@ export default function ChallengeManager() {
   const [start, setStart] = useState(today())
   const [end, setEnd] = useState(plus(today(), 13))
   const [msg, setMsg] = useState<{ tone: 'error' | 'success'; text: string } | null>(null)
+  const [openId, setOpenId] = useState<string | null>(null)
 
   async function load() {
     const r = await api<{ challenges: Row[] }>('/api/admin/challenges')
@@ -89,6 +91,12 @@ export default function ChallengeManager() {
                 <p className="mt-0.5 text-[13px] text-ink-600">
                   {METRIC_LABEL[c.metric]} {c.target}{METRIC_UNIT[c.metric]} · 참여 {c.participants}명 · 달성 {c.achieved}명
                 </p>
+                {c.achieved > 0 && (
+                  <button onClick={() => setOpenId(openId === c.id ? null : c.id)} aria-expanded={openId === c.id} className="pill-action -ml-2.5 mt-1 text-ink-700">{openId === c.id ? '달성자 접기' : `달성자 ${c.achieved}명 보기`}</button>
+                )}
+                {openId === c.id && (
+                  <p className="mt-1 text-[13px] leading-relaxed text-ink-700">{(c.achievers ?? []).map((a) => `${a.name}${a.retired ? '(퇴사)' : ''}${a.dept ? ` · ${a.dept}` : ''}`).join(', ')}</p>
+                )}
                 {c.status !== 'ended' && (
                   <button onClick={() => endNow(c)} className="pill-action -ml-2.5 mt-1 text-ink-700">지금 끝내기</button>
                 )}
@@ -97,6 +105,13 @@ export default function ChallengeManager() {
           </ul>
         )}
       </div>
+
+      {list && !failed && list.length > 0 && (
+        <div>
+          <p className="mb-2 text-[15px] font-bold text-ink-900">챌린지 시상</p>
+          <ChallengeAwards list={list} />
+        </div>
+      )}
     </div>
   )
 }
