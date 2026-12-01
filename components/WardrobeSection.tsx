@@ -2,10 +2,12 @@
 
 // 프로필 탭 › 캐릭터 옷(11-20 정원에서 옮김) — 햇빛으로 사서 입고 벗습니다(11-19 TK).
 // 11-20 TK: 운동복(기본) + 유니폼(SHOP_KEYS)만. 꾸미기(모자·안경 등)는 중단.
+// 11-27 TK: 햇빛으로 사는 캐릭터(단발녀)도 이 목록의 운동복 바로 다음 칸. 입으면 캐릭터가 바뀌고(game_profiles.character),
+//   운동복·유니폼을 누르면 원래 캐릭터(남성형·여성형)로 돌아감. 원래 캐릭터는 이 기기에 기억(BASE_KEY)
 // 가격·잔액·가진 아이템 확인과 "옷 한 벌만" 규칙은 모두 서버가 합니다. 이 화면은 보여 주고 요청만 보냅니다.
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { api } from '@/lib/api'
-import { WARDROBE_OPEN, CLOTHES, CLOTHES_CHARS, characterOf, Equipped, Item, ITEMS, SHOP_KEYS, Slot, wornClothes } from '@/lib/game'
+import { WARDROBE_OPEN, CLOTHES, CHARACTERS, characterOf, Equipped, Item, ITEMS, SHOP_KEYS, Slot, wornClothes } from '@/lib/game'
 import { Notice } from '@/lib/ui'
 import CharacterFigure from './CharacterFigure'
 import InfoTip from './InfoTip'
@@ -16,7 +18,14 @@ export interface WardrobeGame {
   character: { owned: string[]; equipped: Equipped }
   characterKey: string | null
   outfitKey?: string | null
+  ownedCharacters?: string[]
 }
+
+const SHOP_CHARS = CHARACTERS.filter((c) => c.shopKey)
+type ShopChar = (typeof SHOP_CHARS)[number]
+const BASE_KEY = 'sgrh_health_base_character'
+function readBase(): string | null { try { return localStorage.getItem(BASE_KEY) } catch { return null } }
+function writeBase(k: string) { try { localStorage.setItem(BASE_KEY, k) } catch { /* 기억 못 해도 기본 캐릭터로 */ } }
 
 function hasBatchim(word: string) {
   const c = word.charCodeAt(word.length - 1)
@@ -24,21 +33,38 @@ function hasBatchim(word: string) {
 }
 const obj = (w: string) => `${w}${hasBatchim(w) ? '을' : '를'}`
 
-// 11-20 TK: 운동복(기본) + 햇빛으로 사는 유니폼만. 탭·상의·하의·신발·꾸미기는 내림
-
 export default function WardrobeSection<G extends WardrobeGame>({ game, onChange, bare = false }: { game: G; onChange: (g: G) => void; bare?: boolean }) {
-  const [preview, setPreview] = useState<Item | null>(null) // 안 산 옷을 누르면 입어 본 모습을 먼저 보여 줌(11-20 TK)
+  const [preview, setPreview] = useState<Item | ShopChar | null>(null) // 안 산 옷을 누르면 입어 본 모습을 먼저 보여 줌(11-20 TK)
   const closePreview = useCallback(() => setPreview(null), [])
   const [busy, setBusy] = useState<string | null>(null)
   const [msg, setMsg] = useState<{ tone: 'error' | 'success'; text: string } | null>(null)
   const { owned, equipped } = game.character
-  const worn = wornClothes(equipped)
+  const shopChar = SHOP_CHARS.find((c) => c.key === game.characterKey) ?? null // 지금 단발녀를 입고 있으면
+  // 원래 캐릭터(남성형·여성형): 단발녀를 입는 동안 유니폼 칸 그림과, 벗을 때 돌아갈 캐릭터
+  const base: string = shopChar ? (CHARACTERS.find((c) => c.key === readBase() && !c.shopKey)?.key ?? 'm') : characterOf(game.characterKey).key
+  const worn = shopChar ? null : wornClothes(equipped)
+  const ownedChars = game.ownedCharacters ?? []
+  // 기본 캐릭터(남성형·여성형)일 때마다 기억 → 단발녀를 벗으면 여기로 돌아감
+  useEffect(() => { if (!shopChar && game.characterKey) writeBase(characterOf(game.characterKey).key) }, [shopChar, game.characterKey])
 
   async function equip(slot: Slot, key: string | null) {
     const r = await api<{ game: G }>('/api/me/game/equip', { method: 'PUT', body: { slot, item: key } })
     if (!r.ok) { setMsg({ tone: 'error', text: r.message || '처리하지 못했어요.' }); return null }
-    onChange(r.data.game)
+    onChange({ ...r.data.game, characterKey: r.data.game.characterKey })
     return r.data.game
+  }
+
+  /** 캐릭터 바꾸기(단발녀 입기·벗기) */
+  async function setCharacter(key: string, from: G = game) {
+    const r = await api('/api/me/game/profile', { method: 'PUT', body: { character: key } })
+    if (!r.ok) { setMsg({ tone: 'error', text: r.message || '처리하지 못했어요.' }); return false }
+    onChange({ ...from, characterKey: key })
+    return true
+  }
+  /** 단발녀를 입고 있으면 원래 캐릭터로 */
+  async function takeOffShopChar(from: G = game) {
+    if (!shopChar) return true
+    return setCharacter(base, from)
   }
 
   const putOnText = (it: Item, bought: boolean) => `${obj(it.name)} ${bought ? '사서 ' : ''}입었어요.`
@@ -47,9 +73,10 @@ export default function WardrobeSection<G extends WardrobeGame>({ game, onChange
     if (busy) return
     setMsg(null)
     const have = owned.includes(it.key)
-    const on = equipped[it.slot] === it.key
+    const on = !shopChar && equipped[it.slot] === it.key
     if (!have) { setPreview(it); return }
     setBusy(it.key)
+    if (!(await takeOffShopChar())) { setBusy(null); return } // 단발녀를 벗고 원래 캐릭터로 유니폼을 입음
     const done = await equip(it.slot, on ? null : it.key)
     setBusy(null)
     if (done) setMsg({ tone: 'success', text: on ? `${obj(it.name)} 벗었어요.` : putOnText(it, false) })
@@ -63,10 +90,39 @@ export default function WardrobeSection<G extends WardrobeGame>({ game, onChange
     const b = await api<{ game: G }>('/api/me/game/purchase', { method: 'POST', body: { item: it.key } })
     if (!b.ok) { setBusy(null); setPreview(null); setMsg({ tone: 'error', text: b.message || '사지 못했어요.' }); return }
     onChange(b.data.game)
+    if (shopChar) await takeOffShopChar(b.data.game)
     const done = await equip(it.slot, it.key)
     setBusy(null)
     setPreview(null)
     if (done) setMsg({ tone: 'success', text: putOnText(it, true) })
+  }
+
+  /** 단발녀 칸: 안 샀으면 미리보기, 샀으면 바꾸기, 입고 있으면 원래 캐릭터로 */
+  async function pressChar(c: ShopChar) {
+    if (busy) return
+    setMsg(null)
+    if (!ownedChars.includes(c.key)) { setPreview(c); return }
+    setBusy(c.key)
+    if (shopChar?.key === c.key) {
+      if (await takeOffShopChar()) setMsg({ tone: 'success', text: '원래 캐릭터로 돌아왔어요.' })
+    } else {
+      if (!shopChar) writeBase(characterOf(game.characterKey).key)
+      if (await setCharacter(c.key)) setMsg({ tone: 'success', text: `${c.name}${hasBatchim(c.name) ? '이' : '가'} 됐어요.` })
+    }
+    setBusy(null)
+  }
+
+  async function buyChar(c: ShopChar) {
+    if (busy || game.sunlight.balance < c.price) return
+    setMsg(null); setBusy(c.key)
+    const b = await api<{ game: G }>('/api/me/game/purchase', { method: 'POST', body: { item: c.shopKey } })
+    if (!b.ok) { setBusy(null); setPreview(null); setMsg({ tone: 'error', text: b.message || '사지 못했어요.' }); return }
+    if (!shopChar) writeBase(characterOf(game.characterKey).key)
+    const g = b.data.game
+    onChange(g)
+    const ok = await setCharacter(c.key, g)
+    setBusy(null); setPreview(null)
+    if (ok) setMsg({ tone: 'success', text: `${obj(c.name)} 사서 바꿨어요.` })
   }
 
   /** 입었을 때 모습 — 서버 규칙과 같게 옷은 한 벌만 */
@@ -77,9 +133,17 @@ export default function WardrobeSection<G extends WardrobeGame>({ game, onChange
     return next
   }
 
-  /** 운동복으로 — 입은 옷을 벗음 */
+  /** 운동복으로 — 입은 옷을 벗음(단발녀면 원래 캐릭터로) */
   async function toWorkout() {
-    if (busy || !worn) return
+    if (busy) return
+    if (shopChar) {
+      setMsg(null); setBusy('workout')
+      const ok = await takeOffShopChar()
+      setBusy(null)
+      if (ok) setMsg({ tone: 'success', text: '운동복으로 갈아입었어요.' })
+      return
+    }
+    if (!worn) return
     setMsg(null); setBusy('workout')
     const done = await equip(worn.slot, null)
     setBusy(null)
@@ -88,6 +152,7 @@ export default function WardrobeSection<G extends WardrobeGame>({ game, onChange
 
   const list = ITEMS.filter((i) => SHOP_KEYS.has(i.key))
   const card = (on: boolean) => `flex w-full flex-col items-center gap-1 rounded-xl border-2 px-1 pb-2 pt-2 disabled:opacity-60 ${on ? 'border-ink-900 bg-brand-300' : 'border-line bg-sheet'}`
+  const workoutOn = !worn && !shopChar
 
   if (!WARDROBE_OPEN) return (
     <section className={bare ? 'pb-6 pt-2' : 'border-t border-line py-6'}>
@@ -99,6 +164,9 @@ export default function WardrobeSection<G extends WardrobeGame>({ game, onChange
     </section>
   )
 
+  const pc = preview && 'shopKey' in preview ? preview : null // 캐릭터(단발녀) 미리보기
+  const pi = preview && !pc ? (preview as Item) : null
+
   return (
     <section className={bare ? 'pb-6 pt-2' : 'border-t border-line py-6'}>
       <div className="flex items-end justify-between gap-4">
@@ -109,6 +177,7 @@ export default function WardrobeSection<G extends WardrobeGame>({ game, onChange
             <ul className="space-y-1">
               <li>운동복은 기본 옷이에요. 유니폼은 햇빛으로 사서 입어요.</li>
               <li>산 유니폼은 계속 내 것이에요. 입은 유니폼을 다시 누르거나 운동복을 고르면 벗어요.</li>
+              <li>단발녀도 햇빛으로 사요. 운동복이나 유니폼을 누르면 원래 캐릭터로 돌아가요.</li>
             </ul>
           </InfoTip>
         </div>
@@ -118,27 +187,40 @@ export default function WardrobeSection<G extends WardrobeGame>({ game, onChange
       <div className="mt-4 lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:items-start lg:gap-x-10">
         <div className="flex flex-col items-center gap-2 rounded-2xl bg-brand-50 py-4 lg:sticky lg:top-20">
           <CharacterFigure charKey={game.characterKey} outfit={null} equipped={equipped} width={128} label="지금 내 캐릭터" />
-          <p className="text-[12px] font-bold text-ink-700">{worn && CLOTHES_CHARS.has(characterOf(game.characterKey).key) ? worn.name : '운동복'}</p>
-          {!CLOTHES_CHARS.has(characterOf(game.characterKey).key) && (
-            <p className="px-4 text-center text-[12px] leading-relaxed text-ink-600">{characterOf(game.characterKey).name} 캐릭터는 아직 운동복 그림만 있어요. 유니폼은 그림이 나오면 입을 수 있어요.</p>
-          )}
+          <p className="text-[12px] font-bold text-ink-700">{shopChar ? shopChar.name : worn ? worn.name : '운동복'}</p>
         </div>
 
         <div className="mt-4 space-y-4 lg:mt-0">
           <div>
             <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 xl:grid-cols-6">
-              {(
-                <li>
-                  <button type="button" onClick={toWorkout} disabled={!!busy} aria-pressed={!worn}
-                    aria-label={`운동복, 기본 옷${!worn ? ', 입는 중' : ', 눌러서 갈아입기'}`} className={card(!worn)}>
-                    <CharacterFigure charKey={game.characterKey} outfit={null} equipped={null} width={48} label="" />
-                    <span className="text-[12px] font-bold leading-tight text-ink-900">운동복</span>
-                    <span className={`text-[11px] leading-tight ${!worn ? 'font-bold text-ink-900' : 'text-ink-500'}`}>
-                      {busy === 'workout' ? '처리 중' : !worn ? '입는 중' : '기본'}
-                    </span>
-                  </button>
-                </li>
-              )}
+              <li>
+                <button type="button" onClick={toWorkout} disabled={!!busy} aria-pressed={workoutOn}
+                  aria-label={`운동복, 기본 옷${workoutOn ? ', 입는 중' : ', 눌러서 갈아입기'}`} className={card(workoutOn)}>
+                  <CharacterFigure charKey={base} outfit={null} equipped={null} width={48} label="" />
+                  <span className="text-[12px] font-bold leading-tight text-ink-900">운동복</span>
+                  <span className={`text-[11px] leading-tight ${workoutOn ? 'font-bold text-ink-900' : 'text-ink-500'}`}>
+                    {busy === 'workout' ? '처리 중' : workoutOn ? '입는 중' : '기본'}
+                  </span>
+                </button>
+              </li>
+              {SHOP_CHARS.map((c) => {
+                const have = ownedChars.includes(c.key)
+                const on = shopChar?.key === c.key
+                const short = !have && game.sunlight.balance < c.price
+                return (
+                  <li key={c.key}>
+                    <button type="button" onClick={() => pressChar(c)} disabled={!!busy} aria-pressed={on}
+                      aria-label={`${c.name}, ${on ? '입는 중, 눌러서 원래 캐릭터로' : have ? '가지고 있음, 눌러서 바꾸기' : `햇빛 ${c.price}개로 사기`}`}
+                      className={card(on)}>
+                      <span className={short ? 'opacity-50' : ''}><CharacterFigure charKey={c.key} outfit={null} equipped={null} width={48} label="" /></span>
+                      <span className="text-[12px] font-bold leading-tight text-ink-900">{c.name}</span>
+                      <span className={`text-[11px] leading-tight ${on ? 'font-bold text-ink-900' : 'text-ink-500'}`}>
+                        {busy === c.key ? '처리 중' : on ? '입는 중' : have ? '가지고 있음' : `☀ ${c.price}`}
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
               {list.map((it) => {
                 const have = owned.includes(it.key)
                 const on = worn?.key === it.key
@@ -148,7 +230,7 @@ export default function WardrobeSection<G extends WardrobeGame>({ game, onChange
                     <button type="button" onClick={() => press(it)} disabled={!!busy} aria-pressed={on}
                       aria-label={`${it.name}, ${on ? '입는 중, 눌러서 벗기' : have ? '가지고 있음, 눌러서 입기' : `햇빛 ${it.price}개로 사기`}`}
                       className={card(on)}>
-                      <span className={short ? 'opacity-50' : ''}><CharacterFigure charKey={game.characterKey} outfit={null} equipped={{ [it.slot]: it.key }} width={48} label="" /></span>
+                      <span className={short ? 'opacity-50' : ''}><CharacterFigure charKey={base} outfit={null} equipped={{ [it.slot]: it.key }} width={48} label="" /></span>
                       <span className="text-[12px] font-bold leading-tight text-ink-900">{it.name}</span>
                       <span className={`text-[11px] leading-tight ${on ? 'font-bold text-ink-900' : 'text-ink-500'}`}>
                         {busy === it.key ? '처리 중' : on ? '입는 중' : have ? '가지고 있음' : `☀ ${it.price}`}
@@ -171,17 +253,21 @@ export default function WardrobeSection<G extends WardrobeGame>({ game, onChange
                       <span className="text-[12px] text-ink-500">지금</span>
                     </div>
                     <div className="flex flex-col items-center gap-1">
-                      <CharacterFigure charKey={game.characterKey} outfit={null} equipped={tryOn(preview)} width={136} label={`${obj(preview.name)} 입은 모습`} />
+                      {pc
+                        ? <CharacterFigure charKey={pc.key} outfit={null} equipped={null} width={136} label={`${pc.name} 캐릭터`} />
+                        : <CharacterFigure charKey={base} outfit={null} equipped={tryOn(pi!)} width={136} label={`${obj(preview.name)} 입은 모습`} />}
                       <span className="text-[12px] font-bold text-ink-900">{preview.name}</span>
                     </div>
                   </div>
                   <p className="text-[14px] text-ink-700">햇빛 <span className="font-bold text-ink-900">{preview.price}개</span> · 보유 {game.sunlight.balance}개</p>
-                  <p className="text-[12px] text-ink-500">산 유니폼은 계속 내 것이고, 햇빛으로 되돌릴 수 없어요.</p>
+                  <p className="text-center text-[12px] text-ink-500">
+                    {pc ? '산 캐릭터는 계속 내 것이고, 햇빛으로 되돌릴 수 없어요. 운동복을 누르면 원래 캐릭터로 돌아가요.' : '산 유니폼은 계속 내 것이고, 햇빛으로 되돌릴 수 없어요.'}
+                  </p>
                   <div className="flex w-full gap-2">
                     <button type="button" onClick={closePreview} className="flex min-h-[48px] flex-1 items-center justify-center rounded-xl border-2 border-line bg-sheet text-[15px] font-bold text-ink-700">닫기</button>
-                    <button type="button" onClick={() => buy(preview)} disabled={!!busy || short > 0}
+                    <button type="button" onClick={() => (pc ? buyChar(pc) : buy(pi!))} disabled={!!busy || short > 0}
                       className="flex min-h-[48px] flex-[2] items-center justify-center rounded-xl bg-ink-900 text-[15px] font-bold text-paper disabled:bg-ink-300">
-                      {busy === preview.key ? '사는 중' : short > 0 ? `햇빛 ${short}개 모자라요` : `햇빛 ${preview.price}개로 사서 입기`}
+                      {busy === (pc ? pc.key : preview.name) || busy === (pi?.key ?? '') ? '사는 중' : short > 0 ? `햇빛 ${short}개 모자라요` : `햇빛 ${preview.price}개로 사서 ${pc ? '바꾸기' : '입기'}`}
                     </button>
                   </div>
                 </div>

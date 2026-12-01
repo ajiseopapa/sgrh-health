@@ -27,6 +27,7 @@ interface Game {
   garden?: { ready: boolean; owned: string[]; items: Placed[] }
   showInFeed: boolean
   characterKey: CharacterKey | null
+  ownedCharacters?: string[]
   goalBasis: { kind: 'sessions' | 'minutes'; target: number; value: number } | null
 }
 interface Garden {
@@ -59,7 +60,7 @@ export default function GardenPanel({ view = 'garden' }: { view?: 'garden' | 'pr
     <div>
       {/* 내 프로필(캐릭터·한마디·이모지) — 홈의 이름을 눌러 뜨던 창과 같은 내용(11-20 TK) */}
       <section className="pb-6 pt-2">
-        <ProfileEditor name={me?.name ?? ''} inline onSaved={load}
+        <ProfileEditor name={me?.name ?? ''} inline onSaved={load} characterKey={game.characterKey} onCharacter={(k) => setGame((g) => (g ? { ...g, characterKey: k } : g))}
           onEmoji={(v) => { try { localStorage.setItem(EMOJI_KEY, v ?? '') } catch { /* 저장 못 해도 화면은 그대로 */ } }} />
       </section>
       <WardrobeSection game={game} onChange={setGame} />
