@@ -191,9 +191,10 @@ export const SHOW_DEPT_GARDEN = false
 //    유니폼·옷을 입어도 운동복으로 보임(CLOTHES_CHARS 에 없음) — 디자이너 그림이 오면 CLOTHES_CHARS 에 'b' 추가
 //    그림 만들기: scripts/cut-char-bob.py. DB 제약은 039(m·f·b)
 export const CHARACTERS = [
-  { key: 'm', name: '남성형', src: '/game/v22/characters/char-m.png', price: 0, shopKey: null },
-  { key: 'f', name: '여성형', src: '/game/v22/characters/char-f.png', price: 0, shopKey: null },
-  { key: 'b', name: '단발녀', src: '/game/v22/characters/char-b.png', price: 50, shopKey: 'char_bob' },
+  { key: 'm', name: '남성형', src: '/game/v22/characters/char-m.png', price: 0, shopKey: null, base: null },
+  { key: 'f', name: '여성형', src: '/game/v22/characters/char-f.png', price: 0, shopKey: null, base: null },
+  // base: 이 캐릭터를 고를 수 있는 기본 캐릭터. 단발녀는 여성형 전용(12-01 TK) — 남성형 옷 목록엔 안 보임
+  { key: 'b', name: '단발녀', src: '/game/v22/characters/char-b.png', price: 50, shopKey: 'char_bob', base: 'f' },
 ] as const
 /** 유니폼·옷 그림이 있는 캐릭터. 없는 캐릭터는 늘 운동복 그림 */
 export const CLOTHES_CHARS = new Set<string>(['m', 'f'])
