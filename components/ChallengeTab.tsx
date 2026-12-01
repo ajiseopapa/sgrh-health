@@ -5,7 +5,8 @@ import InfoTip from './InfoTip'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '@/lib/api'
 import { useMe } from '@/lib/me'
-import { Engagement, METRIC_LABEL, METRIC_UNIT, useEngagement } from '@/lib/engagement'
+import { ChallengeItem, Engagement, METRIC_LABEL, METRIC_UNIT, useEngagement } from '@/lib/engagement'
+import { useDialog } from '@/lib/dialog'
 import { Empty, Icon, Loading, NeedLogin, Notice, PageHead, Progress, Section, Segmented, fmtMinutes } from '@/lib/ui'
 import { BADGES, BadgeDef, badgeSrc, SERIES_LABEL, SERIES_UNIT } from '@/lib/badges'
 import StatsTab from './StatsTab'
@@ -144,19 +145,23 @@ function GoalBody({ d, onSaved }: { d: Engagement; onSaved: () => void }) {
 }
 
 // ── 챌린지 ──
-interface PublicChallenge {
-  id: string; title: string; description: string | null; metric: 'sessions' | 'minutes' | 'active_days'; target: number
-  start_date: string; end_date: string; status: 'upcoming' | 'active' | 'ended'; participants: number
-  joined?: boolean; progress?: number | null
-}
+// 11-12 관리자만 열던 챌린지를 12-01부터 직원 누구나 열 수 있음(예: 저녁반 달리기 모집 — 모여서 해도, 각자 해도)
+type PublicChallenge = ChallengeItem
 const STATUS_LABEL = { active: '진행 중', upcoming: '시작 전', ended: '끝남' } as const
 const md = (d: string) => `${Number(d.slice(5, 7))}.${Number(d.slice(8, 10))}`
+const seoulToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date())
+const plusDays = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10) }
+const DEFAULT_TARGET = { sessions: '8', minutes: '300', active_days: '8' } as const
+const PERIODS = [{ days: 7, label: '1주' }, { days: 14, label: '2주' }, { days: 28, label: '4주' }]
 
 function ChallengePanel({ eng, onJoined }: { eng: EngState; onJoined: () => void }) {
   const { requireMe } = useMe()
+  const dialog = useDialog()
   const [pub, setPub] = useState<PublicChallenge[] | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
-  const [msg, setMsg] = useState('')
+  const [msg, setMsg] = useState<{ tone: 'error' | 'success'; text: string } | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [editing, setEditing] = useState<string | null>(null)
 
   useEffect(() => {
     if (eng.needLogin) api<{ challenges: PublicChallenge[] }>('/api/challenges').then((r) => setPub(r.ok ? r.data.challenges : []))
@@ -164,62 +169,222 @@ function ChallengePanel({ eng, onJoined }: { eng: EngState; onJoined: () => void
 
   const list: PublicChallenge[] | null = eng.data ? eng.data.challenges : eng.needLogin ? pub : null
 
-  async function join(id: string) {
-    if (eng.needLogin) { requireMe(); return }
-    setBusy(id); setMsg('')
-    const r = await api(`/api/challenges/${id}/join`, { method: 'POST' })
+  async function run(id: string, path: string, method: 'POST' | 'PATCH' | 'DELETE', body?: unknown, done?: string) {
+    setBusy(id); setMsg(null)
+    const r = await api(path, { method, body })
     setBusy(null)
-    if (!r.ok) { setMsg(r.message || '참여하지 못했어요.'); return }
+    if (!r.ok) { setMsg({ tone: 'error', text: r.message || '처리하지 못했어요.' }); return }
+    if (done) setMsg({ tone: 'success', text: done })
     onJoined()
+  }
+  function join(c: PublicChallenge) {
+    if (eng.needLogin) { requireMe(); return }
+    run(c.id, `/api/challenges/${c.id}/join`, 'POST')
+  }
+  async function leave(c: PublicChallenge) {
+    if (!(await dialog.confirm({ title: `'${c.title}'에서 나갈까요?`, message: '다시 참여하면 기간 안 기록은 그대로 인정돼요.', confirmText: '나가기' }))) return
+    run(c.id, `/api/challenges/${c.id}/join`, 'DELETE')
+  }
+  async function endNow(c: PublicChallenge) {
+    if (!(await dialog.confirm({ title: `'${c.title}'을 끝낼까요?`, message: '어제를 마지막 날로 바꾸고 참여를 닫아요. 기간 안 기록은 그대로 인정돼요.', confirmText: '끝내기' }))) return
+    run(c.id, `/api/challenges/${c.id}`, 'PATCH', { endNow: true }, '챌린지를 끝냈어요.')
+  }
+  async function remove(c: PublicChallenge) {
+    if (!(await dialog.confirm({ title: `'${c.title}'을 지울까요?`, message: '지운 챌린지는 되돌릴 수 없어요.', confirmText: '지우기' }))) return
+    run(c.id, `/api/challenges/${c.id}`, 'DELETE', undefined, '챌린지를 지웠어요.')
+  }
+  function openForm() {
+    if (eng.needLogin) { requireMe(); return }
+    setCreating(true); setMsg(null)
   }
 
   if (!list) return <div className="py-6"><Loading /></div>
   const order = { active: 0, upcoming: 1, ended: 2 }
   const sorted = [...list].sort((a, b) => order[a.status] - order[b.status] || a.start_date.localeCompare(b.start_date))
-  if (sorted.length === 0) return <Empty title="지금 열린 챌린지가 없어요." desc="관리자가 챌린지를 열면 여기에 나타나요." />
 
   return (
     <div>
-      {msg && <div className="pt-4"><Notice tone="error">{msg}</Notice></div>}
-      <ul className="divide-y divide-line">
-        {sorted.map((c) => {
-          const unit = METRIC_UNIT[c.metric]
-          const done = c.progress != null && c.progress >= c.target
-          return (
-            <li key={c.id} className={`py-6 ${c.status === 'ended' ? 'opacity-70' : ''}`}>
-              <p className="text-[13px] font-semibold tabular-nums text-ink-500">
-                <span className={c.status === 'active' ? 'text-brand-700' : ''}>{STATUS_LABEL[c.status]}</span> · {md(c.start_date)}–{md(c.end_date)} · {c.participants}명 참여
-              </p>
-              <h3 className="mt-1.5 text-[20px] font-extrabold leading-snug tracking-[-0.02em] text-ink-900">{c.title}</h3>
-              <p className="mt-1 text-[14px] text-ink-600">
-                {METRIC_LABEL[c.metric]} {c.metric === 'minutes' ? fmtMinutes(c.target) : `${c.target}${unit}`}
-                {c.description ? ` · ${c.description}` : ''}
-              </p>
-              {c.joined ? (
-                <div className="mt-4">
-                  <div className="mb-2 flex items-baseline justify-between">
-                    <p className="text-[14px] font-bold text-ink-900">
-                      {done ? '달성' : c.status === 'upcoming' ? '시작하면 계산돼요' : '내 진행'}
-                    </p>
-                    <p className="num text-[18px] text-ink-900">
-                      <span className={done ? 'text-brand-600' : ''}>{c.progress ?? 0}</span>
-                      <span className="text-[14px] text-ink-500"> / {c.target}{unit}</span>
-                    </p>
+      <div className="pt-4">
+        {creating ? (
+          <ChallengeForm onCancel={() => setCreating(false)} onDone={() => { setCreating(false); setMsg({ tone: 'success', text: '챌린지를 열었어요. 동료들이 여기서 보고 참여할 수 있어요.' }); onJoined() }} />
+        ) : (
+          <button type="button" onClick={openForm} className="btn-secondary flex w-full items-center justify-center gap-1.5">
+            <Icon name="plus" size={18} /> 챌린지 열기
+          </button>
+        )}
+      </div>
+      {msg && <div className="pt-3"><Notice tone={msg.tone}>{msg.text}</Notice></div>}
+      {sorted.length === 0 ? (
+        <Empty title="지금 열린 챌린지가 없어요." desc="누구나 챌린지를 열 수 있어요. 예: 저녁반 달리기 모집" />
+      ) : (
+        <ul className="divide-y divide-line">
+          {sorted.map((c) => {
+            const unit = METRIC_UNIT[c.metric]
+            const done = c.progress != null && c.progress >= c.target
+            const live = c.status !== 'ended'
+            const members = c.members ?? []
+            return (
+              <li key={c.id} className={`py-6 ${c.status === 'ended' ? 'opacity-70' : ''}`}>
+                <p className="text-[13px] font-semibold tabular-nums text-ink-500">
+                  <span className={c.status === 'active' ? 'text-brand-700' : ''}>{STATUS_LABEL[c.status]}</span> · {md(c.start_date)}–{md(c.end_date)} · {c.participants}명 참여
+                </p>
+                <h3 className="mt-1.5 text-[20px] font-extrabold leading-snug tracking-[-0.02em] text-ink-900">{c.title}</h3>
+                <p className="mt-1 text-[14px] text-ink-600">
+                  {METRIC_LABEL[c.metric]} {c.metric === 'minutes' ? fmtMinutes(c.target) : `${c.target}${unit}`}
+                  {' · '}{c.mine ? '내가 열었어요' : c.creator ? `${c.creator} 님이 열었어요` : '관리자가 열었어요'}
+                </p>
+                {c.description && <p className="mt-1 text-[14px] text-ink-600">{c.description}</p>}
+                {c.meetup && (
+                  <p className="mt-3 flex gap-2 rounded-xl bg-ink-50 px-3.5 py-2.5 text-[14px] leading-relaxed text-ink-800">
+                    <span className="shrink-0 font-bold text-ink-900">모임</span>
+                    <span className="min-w-0 break-keep">{c.meetup}</span>
+                  </p>
+                )}
+                {members.length > 0 && (
+                  <p className="mt-2 text-[13px] text-ink-500">
+                    <span className="font-semibold text-ink-700">함께하는 사람</span> {members.slice(0, 6).join(', ')}{members.length > 6 ? ` 외 ${members.length - 6}명` : ''}
+                  </p>
+                )}
+
+                {editing === c.id ? (
+                  <div className="mt-4"><ChallengeForm edit={c} onCancel={() => setEditing(null)} onDone={() => { setEditing(null); setMsg({ tone: 'success', text: '고쳤어요.' }); onJoined() }} /></div>
+                ) : c.joined ? (
+                  <div className="mt-4">
+                    <div className="mb-2 flex items-baseline justify-between">
+                      <p className="text-[14px] font-bold text-ink-900">
+                        {done ? '달성' : c.status === 'upcoming' ? '시작하면 계산돼요' : '내 진행'}
+                      </p>
+                      <p className="num text-[18px] text-ink-900">
+                        <span className={done ? 'text-brand-600' : ''}>{c.progress ?? 0}</span>
+                        <span className="text-[14px] text-ink-500"> / {c.target}{unit}</span>
+                      </p>
+                    </div>
+                    <Progress value={c.progress ?? 0} max={c.target} label={`${c.title} 진행률`} />
                   </div>
-                  <Progress value={c.progress ?? 0} max={c.target} label={`${c.title} 진행률`} />
-                </div>
-              ) : c.status !== 'ended' ? (
-                <button type="button" onClick={() => join(c.id)} disabled={busy === c.id} className="btn-secondary mt-4 w-full">
-                  {busy === c.id ? '참여하는 중' : '참여하기'}
-                </button>
-              ) : null}
-            </li>
-          )
-        })}
-      </ul>
+                ) : live ? (
+                  <button type="button" onClick={() => join(c)} disabled={busy === c.id} className="btn-secondary mt-4 w-full">
+                    {busy === c.id ? '참여하는 중' : '참여하기'}
+                  </button>
+                ) : null}
+
+                {live && editing !== c.id && (c.mine || c.joined) && (
+                  <div className="-ml-2.5 mt-2 flex flex-wrap gap-x-1">
+                    {c.mine ? (
+                      <>
+                        <button type="button" onClick={() => setEditing(c.id)} className="pill-action text-ink-700">고치기</button>
+                        <button type="button" onClick={() => endNow(c)} disabled={busy === c.id} className="pill-action text-ink-700">지금 끝내기</button>
+                        {c.participants <= 1 && <button type="button" onClick={() => remove(c)} disabled={busy === c.id} className="pill-action text-ink-500">지우기</button>}
+                      </>
+                    ) : (
+                      <button type="button" onClick={() => leave(c)} disabled={busy === c.id} className="pill-action text-ink-500">참여 그만두기</button>
+                    )}
+                  </div>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
       <InfoTip label="챌린지 인정 기준" className="border-t border-line pt-3">
-        시작일 이후 기록만 인정해요. 늦게 참여해도 기간 안에 남긴 기록은 모두 들어가요.
+        <ul className="space-y-1">
+          <li>시작일 이후 기록만 인정해요. 늦게 참여해도 기간 안에 남긴 기록은 모두 들어가요.</li>
+          <li>모여서 해도, 각자 해도 기록만 남기면 똑같이 쌓여요.</li>
+          <li>한 사람이 3개까지 열어 둘 수 있어요. 연 사람은 이름·설명·모임 안내만 고칠 수 있고, 기준·목표·기간은 그대로예요.</li>
+        </ul>
       </InfoTip>
+    </div>
+  )
+}
+
+/** 챌린지 열기(직원 누구나) · 고치기(연 사람 — 이름·설명·모임 안내만) */
+function ChallengeForm({ edit, onCancel, onDone }: { edit?: PublicChallenge; onCancel: () => void; onDone: () => void }) {
+  const today = seoulToday()
+  const [title, setTitle] = useState(edit?.title ?? '')
+  const [meetup, setMeetup] = useState(edit?.meetup ?? '')
+  const [desc, setDesc] = useState(edit?.description ?? '')
+  const [metric, setMetric] = useState<PublicChallenge['metric']>('sessions')
+  const [target, setTarget] = useState<string>(DEFAULT_TARGET.sessions)
+  const [start, setStart] = useState(today)
+  const [end, setEnd] = useState(plusDays(today, 13))
+  const [saving, setSaving] = useState(false)
+  const [err, setErr] = useState('')
+
+  async function save() {
+    setSaving(true); setErr('')
+    const body = edit
+      ? { title, meetup, description: desc }
+      : { title, meetup, description: desc, metric, target: Number(target), startDate: start, endDate: end }
+    const r = await api(edit ? `/api/challenges/${edit.id}` : '/api/challenges', { method: edit ? 'PATCH' : 'POST', body })
+    setSaving(false)
+    if (!r.ok) { setErr(r.message || '저장하지 못했어요.'); return }
+    onDone()
+  }
+
+  function changeStart(ns: string) {
+    const len = Math.round((Date.parse(end) - Date.parse(start)) / 86400000)
+    setStart(ns)
+    if (ns) setEnd(plusDays(ns, Math.max(0, len)))
+  }
+
+  return (
+    <div className="space-y-4 rounded-2xl border border-line p-4">
+      <p className="text-[16px] font-bold text-ink-900">{edit ? '챌린지 고치기' : '챌린지 열기'}</p>
+      <label className="block text-[13px] font-semibold text-ink-600">이름
+        <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={40} placeholder="예: 저녁반 달리기 모집" className="input-field mt-1" />
+      </label>
+      <label className="block text-[13px] font-semibold text-ink-600">모임 안내 <span className="font-normal text-ink-500">(선택)</span>
+        <input value={meetup} onChange={(e) => setMeetup(e.target.value)} maxLength={80} placeholder="예: 화·목 저녁 7시 온천천 입구, 각자 뛰어도 OK" className="input-field mt-1" />
+      </label>
+
+      {!edit && (
+        <>
+          <div>
+            <p className="mb-2 text-[13px] font-semibold text-ink-600">무엇으로 셀까요</p>
+            <div role="radiogroup" aria-label="목표 기준" className="flex flex-wrap gap-2">
+              {(Object.keys(METRIC_LABEL) as PublicChallenge['metric'][]).map((m) => (
+                <button key={m} type="button" role="radio" aria-checked={metric === m} className="chip"
+                  onClick={() => { setMetric(m); setTarget(DEFAULT_TARGET[m]) }}>
+                  {m === 'minutes' ? '운동 시간' : METRIC_LABEL[m]}
+                </button>
+              ))}
+            </div>
+          </div>
+          <label className="block w-40 text-[13px] font-semibold text-ink-600">기간 안에 목표
+            <span className="relative mt-1 block">
+              <input type="number" inputMode="numeric" min={1} value={target} onChange={(e) => setTarget(e.target.value)} className="input-field py-2 pr-9 text-right tabular-nums" />
+              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[14px] text-ink-500">{METRIC_UNIT[metric]}</span>
+            </span>
+          </label>
+          <div>
+            <p className="mb-2 text-[13px] font-semibold text-ink-600">기간</p>
+            <div className="mb-2 flex gap-2">
+              {PERIODS.map((p) => (
+                <button key={p.days} type="button" className="chip" aria-pressed={end === plusDays(start, p.days - 1)} onClick={() => setEnd(plusDays(start, p.days - 1))}>{p.label}</button>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="text-[13px] text-ink-600">시작
+                <input type="date" value={start} min={today} onChange={(e) => changeStart(e.target.value)} className="input-field mt-1 px-2 py-2 text-[15px]" />
+              </label>
+              <label className="text-[13px] text-ink-600">끝
+                <input type="date" value={end} min={start} onChange={(e) => setEnd(e.target.value)} className="input-field mt-1 px-2 py-2 text-[15px]" />
+              </label>
+            </div>
+          </div>
+        </>
+      )}
+
+      <label className="block text-[13px] font-semibold text-ink-600">한 줄 설명 <span className="font-normal text-ink-500">(선택)</span>
+        <input value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={200} placeholder="예: 초보 환영, 5km 천천히" className="input-field mt-1" />
+      </label>
+
+      {err && <Notice tone="error">{err}</Notice>}
+      <div className="flex gap-2">
+        <button type="button" onClick={onCancel} className="btn-secondary flex-1">취소</button>
+        <button type="button" onClick={save} disabled={saving || !title.trim()} className="btn-primary flex-[2]">
+          {saving ? '저장하는 중' : edit ? '고치기' : '열기'}
+        </button>
+      </div>
     </div>
   )
 }

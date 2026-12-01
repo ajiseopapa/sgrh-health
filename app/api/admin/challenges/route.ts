@@ -19,11 +19,16 @@ export const GET = handle(async () => {
   const list = (chs ?? []) as ChallengeRow[]
   const minStart = list.reduce((m, c) => (c.start_date < m ? c.start_date : m), today)
   const credits = list.length ? dailyCredits(await loadLogs(db, { from: minStart })) : []
+  // 직원이 연 챌린지(040 created_by)는 연 사람 이름을 함께
+  const creatorIds = Array.from(new Set(list.map((c) => (c as { created_by?: string | null }).created_by).filter((x): x is string => !!x)))
+  const names = new Map<string, string>()
+  if (creatorIds.length) for (const e of (await db.from('employees').select('id, name').in('id', creatorIds)).data ?? []) names.set(e.id, e.name)
   return ok({
     challenges: list.map((c) => {
       const ps = parts.filter((p) => p.challenge_id === c.id)
       const achieved = ps.filter((p) => challengeProgress(c, credits.filter((x) => x.employeeId === p.employee_id), today) >= c.target).length
-      return { ...c, status: challengeStatus(c, today), participants: ps.length, achieved }
+      const by = (c as { created_by?: string | null }).created_by
+      return { ...c, status: challengeStatus(c, today), participants: ps.length, achieved, creator: by ? names.get(by) ?? '퇴사·삭제된 직원' : null }
     }),
   })
 })

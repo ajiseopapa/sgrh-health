@@ -16,10 +16,15 @@ export interface Engagement {
     earned: { key: string; label: string; condition: string; series: string; awarded_at: string }[]
     next: { series: string; seriesLabel: string; current: number; next: { key: string; label: string; condition: string; threshold: number } | null }[]
   }
-  challenges: {
-    id: string; title: string; description: string | null; metric: 'sessions' | 'minutes' | 'active_days'; target: number
-    start_date: string; end_date: string; status: 'upcoming' | 'active' | 'ended'; participants: number; joined: boolean; progress: number | null
-  }[]
+  challenges: ChallengeItem[]
+}
+
+/** 챌린지 한 개 — 비로그인 목록(/api/challenges)에는 joined·progress·members가 없음 */
+export interface ChallengeItem {
+  id: string; title: string; description: string | null; metric: 'sessions' | 'minutes' | 'active_days'; target: number
+  start_date: string; end_date: string; status: 'upcoming' | 'active' | 'ended'; participants: number
+  meetup: string | null; creator: string | null; mine: boolean
+  joined?: boolean; progress?: number | null; members?: string[]
 }
 
 export const METRIC_UNIT = { sessions: '회', minutes: '분', active_days: '일' } as const

@@ -1,4 +1,4 @@
-// 챌린지 입력 검증 (관리자 생성·수정 공용)
+// 챌린지 입력 검증 (관리자·직원 생성, 수정 공용)
 import { cleanText, isValidDate } from './validate'
 
 export const METRICS = ['sessions', 'minutes', 'active_days'] as const
@@ -18,3 +18,22 @@ export function parseChallenge(body: Record<string, unknown> | null) {
   return { value: { title, description: description || null, metric, target, start_date, end_date } }
 }
 
+/** 모임 안내(선택) — 비우면 null, 80자 넘으면 오류 */
+export function parseMeetup(v: unknown): { value: string | null } | { error: string } {
+  const t = typeof v === 'string' ? v.trim() : ''
+  if (!t) return { value: null }
+  if (t.length > 80) return { error: '모임 안내는 80자까지 쓸 수 있어요.' }
+  return { value: t }
+}
+
+// 직원이 여는 챌린지 제한
+export const OPEN_LIMIT = {
+  maxOpenPerEmployee: 3, // 한 사람이 동시에 열어 둘 수 있는 (끝나지 않은) 챌린지
+  maxDays: 92,           // 기간은 최대 3달
+  maxStartAheadDays: 30, // 시작일은 오늘부터 30일 안
+}
+
+/** DB에 040(created_by·meetup 칸)이 아직 없을 때 나는 오류 */
+export function isMissingColumn(code?: string) {
+  return code === '42703' || code === 'PGRST204'
+}
