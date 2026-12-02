@@ -8,6 +8,7 @@ import { koreanDate, useEngagement } from '@/lib/engagement'
 import { Icon, Loading, NeedLogin, Notice, Progress, Section, fmtMinutes } from '@/lib/ui'
 import MiniCalendar from './MiniCalendar'
 import ReminderSettings from './ReminderSettings'
+import StepSync from './StepSync'
 import { HomeProfile } from './Profile'
 import TreeArt from './TreeArt'
 import { api } from '@/lib/api'
@@ -173,6 +174,11 @@ export default function HomeTab({ onRecord, onChallenge, onTree, onProfile }: { 
       {/* 달력 */}
       <Section title="운동 달력" className="lg:border-t-0">
         <MiniCalendar refreshKey={0} />
+      </Section>
+
+      {/* 걸음 수 연동(아이폰 단축어) */}
+      <Section title="걸음 수">
+        <StepSync />
       </Section>
 
       {/* 운동 알람 */}
