@@ -3,7 +3,7 @@ import { serverDb } from '@/lib/server/db'
 import { checkCsrf, fail, handle, limitWrites, ok, readJson, requireEmployee, writeAudit } from '@/lib/server/guard'
 import { addDays, challengeStatus, ChallengeRow, kstToday } from '@/lib/server/engagement'
 import { listChallenges } from '@/lib/server/challenge-list'
-import { isMissingColumn, OPEN_LIMIT, parseChallenge, parseMeetup } from '@/lib/server/challenge-input'
+import { checkDistanceType, isDistanceNotReady, isMissingColumn, OPEN_LIMIT, parseChallenge, parseMeetup } from '@/lib/server/challenge-input'
 
 export const dynamic = 'force-dynamic'
 
@@ -36,6 +36,8 @@ export const POST = handle(async (req: NextRequest) => {
   if (v.end_date > addDays(v.start_date, OPEN_LIMIT.maxDays - 1)) return fail(400, '기간은 최대 3달까지예요.')
 
   const db = serverDb()
+  const typeErr = await checkDistanceType(db, v)
+  if (typeErr) return fail(400, typeErr)
   const { data: mineOpen, error: readErr } = await db.from('challenges').select('*').eq('created_by', auth.employeeId).gte('end_date', today)
   if (readErr) {
     if (isMissingColumn(readErr.code)) return fail(503, '챌린지 열기는 준비 중이에요.') // 040 전
@@ -46,6 +48,7 @@ export const POST = handle(async (req: NextRequest) => {
 
   const { data, error } = await db.from('challenges').insert({ ...v, meetup: m.value, created_by: auth.employeeId }).select('*').single()
   if (error) {
+    if (v.metric === 'distance' && isDistanceNotReady(error.code)) return fail(503, '거리 챌린지는 준비 중이에요. 다른 기준으로 열어 주세요.')
     if (isMissingColumn(error.code)) return fail(503, '챌린지 열기는 준비 중이에요.')
     throw new Error('CHALLENGE_CREATE_FAILED')
   }

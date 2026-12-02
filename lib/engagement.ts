@@ -21,14 +21,20 @@ export interface Engagement {
 
 /** 챌린지 한 개 — 비로그인 목록(/api/challenges)에는 joined·progress·members가 없음 */
 export interface ChallengeItem {
-  id: string; title: string; description: string | null; metric: 'sessions' | 'minutes' | 'active_days'; target: number
+  id: string; title: string; description: string | null; metric: 'sessions' | 'minutes' | 'active_days' | 'distance'; target: number
   start_date: string; end_date: string; status: 'upcoming' | 'active' | 'ended'; participants: number
-  meetup: string | null; creator: string | null; mine: boolean; award?: boolean
+  meetup: string | null; creator: string | null; mine: boolean; award?: boolean; exerciseType?: string | null
   joined?: boolean; progress?: number | null; members?: string[]
 }
 
-export const METRIC_UNIT = { sessions: '회', minutes: '분', active_days: '일' } as const
-export const METRIC_LABEL = { sessions: '운동 횟수', minutes: '인정 운동 시간', active_days: '운동한 날' } as const
+export const METRIC_UNIT = { sessions: '회', minutes: '분', active_days: '일', distance: 'km' } as const
+export const METRIC_LABEL = { sessions: '운동 횟수', minutes: '인정 운동 시간', active_days: '운동한 날', distance: '거리' } as const
+/** 챌린지 기준 한 줄: "운동 횟수 8회" · 거리는 "달리기 거리 30km" */
+export function metricText(c: { metric: keyof typeof METRIC_LABEL; target: number; exerciseType?: string | null }, fmtMin?: (m: number) => string) {
+  if (c.metric === 'distance') return `${c.exerciseType ?? ''} 거리 ${c.target}km`.trim()
+  if (c.metric === 'minutes' && fmtMin) return `${METRIC_LABEL.minutes} ${fmtMin(c.target)}`
+  return `${METRIC_LABEL[c.metric]} ${c.target}${METRIC_UNIT[c.metric]}`
+}
 
 /** 본인 확인된 직원이면 내 현황을 불러옵니다. 아니면 data = null, needLogin = true */
 export function useEngagement(refreshKey = 0) {

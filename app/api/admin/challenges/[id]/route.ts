@@ -3,7 +3,7 @@ import { serverDb } from '@/lib/server/db'
 import { UUID_RE } from '@/lib/server/validate'
 import { fail, guardAdminWrite, handle, ok, readJson, writeAudit } from '@/lib/server/guard'
 import { addDays, kstToday } from '@/lib/server/engagement'
-import { parseChallenge } from '@/lib/server/challenge-input'
+import { checkDistanceType, parseChallenge } from '@/lib/server/challenge-input'
 
 export const dynamic = 'force-dynamic'
 
@@ -29,10 +29,13 @@ export const PATCH = handle(async (req: NextRequest, { params }: { params: { id:
     if ('error' in p) return fail(400, p.error as string)
     const { count } = await db.from('challenge_participants').select('employee_id', { count: 'exact', head: true }).eq('challenge_id', params.id)
     const v = p.value
-    if ((count ?? 0) > 0 && (v.metric !== before.metric || v.target !== before.target || v.start_date !== before.start_date)) {
+    if ((count ?? 0) > 0 && (v.metric !== before.metric || v.target !== before.target || v.start_date !== before.start_date || (v.exercise_type_id ?? null) !== (before.exercise_type_id ?? null))) {
       return fail(400, '참여자가 있는 챌린지는 기준·목표·시작일을 바꿀 수 없어요.')
     }
-    patch = v
+    const typeErr = await checkDistanceType(db, v)
+    if (typeErr) return fail(400, typeErr)
+    // 거리에서 다른 기준으로 바꾸면 종목을 비움(043 칸이 있을 때만)
+    patch = v.metric !== 'distance' && 'exercise_type_id' in before ? { ...v, exercise_type_id: null } : v
   }
   const { data, error } = await db.from('challenges').update(patch).eq('id', params.id).select('*').single()
   if (error) throw new Error('CHALLENGE_UPDATE_FAILED')

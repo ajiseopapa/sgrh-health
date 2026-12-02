@@ -5,7 +5,8 @@ import InfoTip from './InfoTip'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '@/lib/api'
 import { useMe } from '@/lib/me'
-import { ChallengeItem, Engagement, METRIC_LABEL, METRIC_UNIT, useEngagement } from '@/lib/engagement'
+import { ChallengeItem, Engagement, METRIC_LABEL, METRIC_UNIT, metricText, useEngagement } from '@/lib/engagement'
+import { supabase } from '@/lib/supabase'
 import { useDialog } from '@/lib/dialog'
 import { Empty, Icon, Loading, NeedLogin, Notice, PageHead, Progress, Section, Segmented, fmtMinutes } from '@/lib/ui'
 import { BADGES, BadgeDef, badgeSrc, SERIES_LABEL, SERIES_UNIT } from '@/lib/badges'
@@ -151,7 +152,7 @@ const STATUS_LABEL = { active: '진행 중', upcoming: '시작 전', ended: '끝
 const md = (d: string) => `${Number(d.slice(5, 7))}.${Number(d.slice(8, 10))}`
 const seoulToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date())
 const plusDays = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10) }
-const DEFAULT_TARGET = { sessions: '8', minutes: '300', active_days: '8' } as const
+const DEFAULT_TARGET = { sessions: '8', minutes: '300', active_days: '8', distance: '30' } as const
 const PERIODS = [{ days: 7, label: '1주' }, { days: 14, label: '2주' }, { days: 28, label: '4주' }]
 
 function ChallengePanel({ eng, onJoined }: { eng: EngState; onJoined: () => void }) {
@@ -231,7 +232,7 @@ function ChallengePanel({ eng, onJoined }: { eng: EngState; onJoined: () => void
                 {c.award && <p className="mt-2 inline-flex rounded-full bg-brand-50 px-2.5 py-1 text-[12px] font-bold text-brand-700">🏆 시상 챌린지</p>}
                 <h3 className="mt-1.5 text-[20px] font-extrabold leading-snug tracking-[-0.02em] text-ink-900">{c.title}</h3>
                 <p className="mt-1 text-[14px] text-ink-600">
-                  {METRIC_LABEL[c.metric]} {c.metric === 'minutes' ? fmtMinutes(c.target) : `${c.target}${unit}`}
+                  {metricText(c, fmtMinutes)}
                   {' · '}{c.mine ? '내가 열었어요' : c.creator ? `${c.creator} 님이 열었어요` : '관리자가 열었어요'}
                 </p>
                 {c.description && <p className="mt-1 text-[14px] text-ink-600">{c.description}</p>}
@@ -290,6 +291,7 @@ function ChallengePanel({ eng, onJoined }: { eng: EngState; onJoined: () => void
         <ul className="space-y-1">
           <li>시작일 이후 기록만 인정해요. 늦게 참여해도 기간 안에 남긴 기록은 모두 들어가요.</li>
           <li>모여서 해도, 각자 해도 기록만 남기면 똑같이 쌓여요.</li>
+          <li>거리 챌린지는 정한 종목(예: 달리기)으로 기록할 때 적은 거리만 더해요. 거리를 비워 두면 들어가지 않아요.</li>
           <li>한 사람이 3개까지 열어 둘 수 있어요. 연 사람은 이름·설명·모임 안내만 고칠 수 있고, 기준·목표·기간은 그대로예요.</li>
         </ul>
       </InfoTip>
@@ -305,6 +307,14 @@ function ChallengeForm({ edit, onCancel, onDone }: { edit?: PublicChallenge; onC
   const [desc, setDesc] = useState(edit?.description ?? '')
   const [metric, setMetric] = useState<PublicChallenge['metric']>('sessions')
   const [target, setTarget] = useState<string>(DEFAULT_TARGET.sessions)
+  const [typeId, setTypeId] = useState('')
+  const [distTypes, setDistTypes] = useState<{ id: string; name: string; icon: string | null }[]>([])
+  // 거리 기준: 거리 기록이 켜진 종목만(관리 › 종목의 '거리 기록')
+  useEffect(() => {
+    if (edit) return
+    supabase.from('exercise_types').select('id, name, icon, track_distance').eq('track_distance', true).order('name')
+      .then(({ data }) => setDistTypes((data ?? []) as { id: string; name: string; icon: string | null }[]))
+  }, [edit])
   const [start, setStart] = useState(today)
   const [end, setEnd] = useState(plusDays(today, 13))
   const [saving, setSaving] = useState(false)
@@ -314,7 +324,7 @@ function ChallengeForm({ edit, onCancel, onDone }: { edit?: PublicChallenge; onC
     setSaving(true); setErr('')
     const body = edit
       ? { title, meetup, description: desc }
-      : { title, meetup, description: desc, metric, target: Number(target), startDate: start, endDate: end }
+      : { title, meetup, description: desc, metric, target: Number(target), startDate: start, endDate: end, ...(metric === 'distance' ? { exerciseTypeId: typeId } : {}) }
     const r = await api(edit ? `/api/challenges/${edit.id}` : '/api/challenges', { method: edit ? 'PATCH' : 'POST', body })
     setSaving(false)
     if (!r.ok) { setErr(r.message || '저장하지 못했어요.'); return }
@@ -357,6 +367,21 @@ function ChallengeForm({ edit, onCancel, onDone }: { edit?: PublicChallenge; onC
               <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[14px] text-ink-500">{METRIC_UNIT[metric]}</span>
             </span>
           </label>
+          {metric === 'distance' && (
+            <div>
+              <p className="mb-2 text-[13px] font-semibold text-ink-600">어떤 운동의 거리를 셀까요</p>
+              {distTypes.length === 0 ? (
+                <p className="text-[13px] text-ink-500">거리를 기록하는 종목이 없어요. 관리자에게 종목의 &lsquo;거리 기록&rsquo;을 켜 달라고 해 주세요.</p>
+              ) : (
+                <div role="radiogroup" aria-label="거리 종목" className="flex flex-wrap gap-2">
+                  {distTypes.map((t) => (
+                    <button key={t.id} type="button" role="radio" aria-checked={typeId === t.id} className="chip" onClick={() => setTypeId(t.id)}>{t.icon ? `${t.icon} ` : ''}{t.name}</button>
+                  ))}
+                </div>
+              )}
+              <p className="mt-2 text-[12px] leading-relaxed text-ink-500">고른 종목으로 기록할 때 적은 거리(km)만 더해요.</p>
+            </div>
+          )}
           <div>
             <p className="mb-2 text-[13px] font-semibold text-ink-600">기간</p>
             <div className="mb-2 flex gap-2">
@@ -383,7 +408,7 @@ function ChallengeForm({ edit, onCancel, onDone }: { edit?: PublicChallenge; onC
       {err && <Notice tone="error">{err}</Notice>}
       <div className="flex gap-2">
         <button type="button" onClick={onCancel} className="btn-secondary flex-1">취소</button>
-        <button type="button" onClick={save} disabled={saving || !title.trim()} className="btn-primary flex-[2]">
+        <button type="button" onClick={save} disabled={saving || !title.trim() || (!edit && metric === 'distance' && !typeId)} className="btn-primary flex-[2]">
           {saving ? '저장하는 중' : edit ? '고치기' : '열기'}
         </button>
       </div>
@@ -532,6 +557,9 @@ function RankPanel() {
   }, [period])
 
   const rows = r ? (by === 'sessions' ? r.bySessions : r.byMinutes).map((id) => r.departments.find((d) => d.id === id)!).filter(Boolean) : []
+  // 3위까지만 보여 주고 나머지는 접어 둠(12-02 TK)
+  const [allRanks, setAllRanks] = useState(false)
+  const shownRows = allRanks ? rows : rows.slice(0, 3)
 
   return (
     <div>
@@ -565,7 +593,7 @@ function RankPanel() {
           <Empty title="아직 등록된 부서가 없어요." desc="관리자가 부서와 소속 직원을 등록하면 부서별 순위가 나와요." />
         ) : (
           <ol className="divide-y divide-line border-y border-line">
-            {rows.map((d, i) => (
+            {shownRows.map((d, i) => (
               <li key={d.id} className="flex items-center gap-4 py-3.5">
                 <span className={`num w-7 text-[22px] ${i === 0 && (by === 'sessions' ? d.sessions : d.minutes) > 0 ? 'text-brand-600' : 'text-ink-400'}`}>{i + 1}</span>
                 <div className="min-w-0 flex-1">
@@ -583,6 +611,12 @@ function RankPanel() {
               </li>
             ))}
           </ol>
+        )}
+        {r && rows.length > 3 && (
+          <button type="button" onClick={() => setAllRanks(!allRanks)} aria-expanded={allRanks}
+            className="mt-1 flex min-h-[48px] w-full items-center justify-center gap-1 text-[14px] font-bold text-ink-700 active:bg-ink-50">
+            {allRanks ? '접기' : `전체 순위 보기 · ${rows.length}개 부서`}
+          </button>
         )}
         {r && (
           <InfoTip label="순위 계산 기준" className="mt-3">

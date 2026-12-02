@@ -58,6 +58,8 @@ export interface LogLite {
   log_date: string
   duration_seconds: number | null
   duration_minutes: number | null
+  exercise_type_id?: string | null
+  distance_km?: number | string | null // numeric 은 문자열로 올 수 있음
 }
 export async function loadLogs(
   db: SupabaseClient,
@@ -65,7 +67,7 @@ export async function loadLogs(
 ): Promise<LogLite[]> {
   const out: LogLite[] = []
   for (let off = 0; ; off += 1000) {
-    let q = db.from('exercise_logs').select('id, employee_id, log_date, duration_seconds, duration_minutes').order('id')
+    let q = db.from('exercise_logs').select('id, employee_id, log_date, duration_seconds, duration_minutes, exercise_type_id, distance_km').order('id')
     if (opts.employeeId) q = q.eq('employee_id', opts.employeeId)
     if (opts.from) q = q.gte('log_date', opts.from)
     if (opts.to) q = q.lte('log_date', opts.to)
@@ -80,8 +82,8 @@ export function logSeconds(l: LogLite): number {
   return l.duration_seconds ?? (l.duration_minutes ? l.duration_minutes * 60 : 0)
 }
 
-/** 직원·날짜별 묶음: 횟수, 인정 시간(초, 300분 상한) */
-export interface DayCredit { employeeId: string; date: string; sessions: number; seconds: number }
+/** 직원·날짜별 묶음: 횟수, 인정 시간(초, 300분 상한), 종목별 거리(km, 상한 없음 — 거리 챌린지용) */
+export interface DayCredit { employeeId: string; date: string; sessions: number; seconds: number; km?: Record<string, number> }
 export function dailyCredits(logs: LogLite[]): DayCredit[] {
   const map = new Map<string, DayCredit>()
   for (const l of logs) {
@@ -89,6 +91,11 @@ export function dailyCredits(logs: LogLite[]): DayCredit[] {
     const c = map.get(key) ?? { employeeId: l.employee_id, date: l.log_date, sessions: 0, seconds: 0 }
     c.sessions++
     c.seconds += logSeconds(l)
+    const km = Number(l.distance_km ?? 0)
+    if (l.exercise_type_id && km > 0 && Number.isFinite(km)) {
+      c.km = c.km ?? {}
+      c.km[l.exercise_type_id] = (c.km[l.exercise_type_id] ?? 0) + km
+    }
     map.set(key, c)
   }
   for (const c of map.values()) c.seconds = Math.min(c.seconds, DAILY_CAP_SECONDS)
@@ -233,7 +240,8 @@ export async function employeeOverview(db: SupabaseClient, employeeId: string, t
 }
 
 // ── 챌린지 ──
-export interface ChallengeRow { id: string; title: string; description: string | null; metric: Metric; target: number; start_date: string; end_date: string; closed?: boolean }
+export type ChallengeMetric = Metric | 'distance'
+export interface ChallengeRow { id: string; title: string; description: string | null; metric: ChallengeMetric; target: number; start_date: string; end_date: string; closed?: boolean; exercise_type_id?: string | null }
 export function challengeStatus(c: ChallengeRow, today: string): 'upcoming' | 'active' | 'ended' {
   if (c.closed) return 'ended' // 관리자가 끝낸 챌린지
   return today < c.start_date ? 'upcoming' : today > c.end_date ? 'ended' : 'active'
@@ -242,6 +250,14 @@ export function challengeStatus(c: ChallengeRow, today: string): 'upcoming' | 'a
 export function challengeProgress(c: ChallengeRow, credits: DayCredit[], today: string): number {
   const to = c.end_date < today ? c.end_date : today
   if (to < c.start_date) return 0
+  if (c.metric === 'distance') {
+    // 거리: 정한 종목으로 기록한 km 만 더함(소수 첫째 자리)
+    const t = c.exercise_type_id
+    if (!t) return 0
+    let km = 0
+    for (const d of credits) if (d.date >= c.start_date && d.date <= to) km += d.km?.[t] ?? 0
+    return Math.round(km * 10) / 10
+  }
   return metricValue(totals(credits, c.start_date, to), c.metric)
 }
 

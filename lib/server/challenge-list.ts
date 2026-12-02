@@ -12,6 +12,7 @@ export interface ListedChallenge extends ChallengeRow {
   creator: string | null // 연 직원 이름(관리자가 연 챌린지는 null)
   mine: boolean          // 내가 연 챌린지
   award: boolean         // 시상 챌린지 = 관리자가 연 챌린지(직원이 연 건 시상 없음)
+  exerciseType: string | null // 거리 챌린지의 종목 이름(043)
   joined?: boolean
   progress?: number | null
   members?: string[]     // 로그인했을 때만: 참여자 이름(먼저 참여한 순)
@@ -36,6 +37,9 @@ export async function listChallenges(
   const needNames = new Set<string>()
   for (const c of rows) if (c.created_by) needNames.add(c.created_by)
   if (viewer) for (const p of parts) needNames.add(p.employee_id)
+  const typeIds = Array.from(new Set(rows.map((c) => c.exercise_type_id).filter((x): x is string => !!x)))
+  const typeNames = new Map<string, string>()
+  if (typeIds.length) for (const t of (await db.from('exercise_types').select('id, name').in('id', typeIds)).data ?? []) typeNames.set(t.id, t.name)
   const names = new Map<string, string>()
   if (needNames.size) {
     const { data: emps } = await db.from('employees').select('id, name').in('id', Array.from(needNames))
@@ -54,6 +58,7 @@ export async function listChallenges(
       creator: created_by ? names.get(created_by) ?? null : null,
       mine: !!viewer && created_by === viewer.employeeId,
       award: !created_by,
+      exerciseType: c.exercise_type_id ? typeNames.get(c.exercise_type_id) ?? '지워진 종목' : null,
       ...(viewer
         ? {
             joined,

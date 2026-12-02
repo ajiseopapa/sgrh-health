@@ -4,12 +4,13 @@
 import { useEffect, useState } from 'react'
 import { api } from '@/lib/api'
 import { useDialog } from '@/lib/dialog'
-import { METRIC_LABEL, METRIC_UNIT } from '@/lib/engagement'
+import { METRIC_LABEL, METRIC_UNIT, metricText } from '@/lib/engagement'
+import { supabase } from '@/lib/supabase'
 import { Empty, Loading, Notice } from '@/lib/ui'
 import ChallengeAwards, { Achiever } from '@/components/ChallengeAwards'
 
-type Metric = 'sessions' | 'minutes' | 'active_days'
-interface Row { id: string; title: string; description: string | null; metric: Metric; target: number; start_date: string; end_date: string; closed?: boolean; status: 'upcoming' | 'active' | 'ended'; participants: number; achieved: number; creator?: string | null; creatorId?: string | null; award?: boolean; meetup?: string | null; achievers?: Achiever[] }
+type Metric = 'sessions' | 'minutes' | 'active_days' | 'distance'
+interface Row { id: string; title: string; description: string | null; metric: Metric; target: number; start_date: string; end_date: string; closed?: boolean; status: 'upcoming' | 'active' | 'ended'; participants: number; achieved: number; creator?: string | null; creatorId?: string | null; award?: boolean; exerciseType?: string | null; meetup?: string | null; achievers?: Achiever[] }
 const STATUS = { active: '진행 중', upcoming: '시작 전', ended: '끝남' } as const
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date())
 const plus = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10) }
@@ -26,6 +27,11 @@ export default function ChallengeManager() {
   const [end, setEnd] = useState(plus(today(), 13))
   const [msg, setMsg] = useState<{ tone: 'error' | 'success'; text: string } | null>(null)
   const [openId, setOpenId] = useState<string | null>(null)
+  const [typeId, setTypeId] = useState('')
+  const [distTypes, setDistTypes] = useState<{ id: string; name: string }[]>([])
+  useEffect(() => {
+    supabase.from('exercise_types').select('id, name').eq('track_distance', true).order('name').then(({ data }) => setDistTypes(data ?? []))
+  }, [])
 
   async function load() {
     const r = await api<{ challenges: Row[] }>('/api/admin/challenges')
@@ -37,7 +43,7 @@ export default function ChallengeManager() {
 
   async function create() {
     setMsg(null)
-    const r = await api('/api/admin/challenges', { method: 'POST', body: { title, description: desc, metric, target: Number(target), startDate: start, endDate: end } })
+    const r = await api('/api/admin/challenges', { method: 'POST', body: { title, description: desc, metric, target: Number(target), startDate: start, endDate: end, ...(metric === 'distance' ? { exerciseTypeId: typeId } : {}) } })
     if (!r.ok) { setMsg({ tone: 'error', text: r.message }); return }
     setTitle(''); setDesc('')
     setMsg({ tone: 'success', text: '챌린지를 열었어요.' })
@@ -64,6 +70,12 @@ export default function ChallengeManager() {
             <button key={m} type="button" role="radio" aria-checked={metric === m} className="chip" onClick={() => setMetric(m)}>{METRIC_LABEL[m]}</button>
           ))}
         </div>
+        {metric === 'distance' && (
+          <select value={typeId} onChange={(e) => setTypeId(e.target.value)} className="input-field" aria-label="거리 종목">
+            <option value="">거리를 셀 종목 고르기</option>
+            {distTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        )}
         <label className="block w-32 text-[13px] text-ink-600">목표({METRIC_UNIT[metric]})
           <input type="number" inputMode="numeric" min={1} value={target} onChange={(e) => setTarget(e.target.value)} className="input-field mt-1 py-2 text-right tabular-nums" />
         </label>
@@ -75,7 +87,7 @@ export default function ChallengeManager() {
             <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} className="input-field mt-1 px-2 py-2 text-[15px]" />
           </label>
         </div>
-        <button onClick={create} disabled={!title.trim()} className="btn-primary">챌린지 열기</button>
+        <button onClick={create} disabled={!title.trim() || (metric === 'distance' && !typeId)} className="btn-primary">챌린지 열기</button>
         <p className="text-[13px] leading-relaxed text-ink-500">시작일 전 기록은 인정하지 않아요. 참여자가 생기면 기준·목표·시작일은 바꿀 수 없어요.</p>
         {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       </div>
@@ -90,7 +102,7 @@ export default function ChallengeManager() {
                 <p className="mt-0.5 text-[15px] font-bold text-ink-900">{c.title}</p>
                 <p className="mt-0.5 text-[13px] text-ink-500">{c.award ? '🏆 시상 챌린지(관리자가 엶)' : `${c.creator ?? '직원'} 님이 엶 · 시상 없음`}{c.meetup ? ` · 모임: ${c.meetup}` : ''}</p>
                 <p className="mt-0.5 text-[13px] text-ink-600">
-                  {METRIC_LABEL[c.metric]} {c.target}{METRIC_UNIT[c.metric]} · 참여 {c.participants}명 · 달성 {c.achieved}명
+                  {metricText(c)} · 참여 {c.participants}명 · 달성 {c.achieved}명
                 </p>
                 {c.achieved > 0 && (
                   <button onClick={() => setOpenId(openId === c.id ? null : c.id)} aria-expanded={openId === c.id} className="pill-action -ml-2.5 mt-1 text-ink-700">{openId === c.id ? '달성자 접기' : `달성자 ${c.achieved}명 보기`}</button>
