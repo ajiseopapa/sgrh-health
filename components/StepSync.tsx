@@ -14,10 +14,19 @@ type Loaded = { ready: boolean; linked?: boolean; lastUsedAt?: string | null; to
 
 /** 단축어 공유 링크(iCloud). TK님이 만든 단축어를 공유하면 Vercel 환경변수로 넣습니다. */
 const SHORTCUT_URL = process.env.NEXT_PUBLIC_STEPS_SHORTCUT_URL ?? ''
+/** 갤럭시 앱(android/ 폴더, build-apk.ps1 로 빌드) */
+const APK_URL = '/downloads/umteuda-steps.apk'
 const DOW = ['일', '월', '화', '수', '목', '금', '토']
 
 function isIos() {
   return typeof navigator !== 'undefined' && /iPhone|iPad|iPod/.test(navigator.userAgent)
+}
+function isAndroid() {
+  return typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent)
+}
+/** 갤럭시 앱을 열면서 코드를 넘겨 줌(앱이 없으면 아무 일 없음) */
+function appLink(token: string) {
+  return `intent://link?code=${encodeURIComponent(token)}#Intent;scheme=umteuda;package=org.sgrh.umteuda.steps;end`
 }
 function fmtWhen(iso: string) {
   return new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso))
@@ -31,6 +40,7 @@ export default function StepSync() {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ tone: 'error' | 'success' | 'info'; text: string } | null>(null)
   const [ios, setIos] = useState(false)
+  const [android, setAndroid] = useState(false)
 
   async function load() {
     const r = await api<Loaded>('/api/me/steps')
@@ -39,6 +49,7 @@ export default function StepSync() {
 
   useEffect(() => {
     setIos(isIos())
+    setAndroid(isAndroid())
     if (!me) { setState(null); setToken(null); return }
     load()
   }, [me])
@@ -126,11 +137,31 @@ export default function StepSync() {
 
       {!state.linked && !token && (
         <p className="text-[14px] leading-relaxed text-ink-700">
-          아이폰 &lsquo;건강&rsquo; 앱의 걸음 수를 단축어가 매일 움트다로 보내 줘요. 연동 코드를 받아 단축어에 한 번만 넣으면 돼요.
+          {android
+            ? '갤럭시는 ‘움트다 걸음 수’ 앱이 삼성 헬스 걸음 수를 움트다로 보내 줘요. 앱을 깔고 연동 코드를 한 번만 넣으면 돼요.'
+            : <>아이폰 &lsquo;건강&rsquo; 앱의 걸음 수를 단축어가 매일 움트다로 보내 줘요. 연동 코드를 받아 단축어에 한 번만 넣으면 돼요.</>}
         </p>
       )}
 
-      {token && (
+      {token && android && (
+        <div className="space-y-3 rounded-lg border-2 border-ink-900 p-4">
+          <p className="text-[13px] font-bold text-ink-900">내 연동 코드 <span className="font-semibold text-ink-500">(지금만 보여요)</span></p>
+          <p className="select-all break-all rounded-md bg-ink-50 px-3 py-2 font-mono text-[13px] text-ink-900">{token}</p>
+          <a href={appLink(token)} className="btn-primary block w-full text-center">갤럭시 앱에 코드 넣기</a>
+          <div className="flex gap-2">
+            <a href={APK_URL} download className="btn-secondary flex-1 text-center">앱 받기</a>
+            <button type="button" onClick={copy} className="btn-secondary flex-1">코드 복사</button>
+          </div>
+          <ol className="list-decimal space-y-1 pl-5 text-[13px] leading-relaxed text-ink-700">
+            <li>&lsquo;앱 받기&rsquo;로 설치해요. &lsquo;출처를 알 수 없는 앱&rsquo; 경고가 뜨면 이번만 허용해 주세요.</li>
+            <li>&lsquo;갤럭시 앱에 코드 넣기&rsquo;를 누르면 앱이 열리며 코드가 들어가요.</li>
+            <li>앱에서 &lsquo;저장하고 연결하기&rsquo; → 걸음 수 읽기를 허용하면 끝이에요. 그 뒤로는 2시간마다 알아서 보내요.</li>
+          </ol>
+          <p className="text-[12px] text-ink-500">걸음 수가 0이면 삼성 헬스 › 설정 › Health Connect에서 걸음 수 보내기를 켜 주세요. 이 코드는 남에게 보여 주지 마세요.</p>
+        </div>
+      )}
+
+      {token && !android && (
         <div className="space-y-3 rounded-lg border-2 border-ink-900 p-4">
           <p className="text-[13px] font-bold text-ink-900">내 연동 코드 <span className="font-semibold text-ink-500">(지금만 보여요)</span></p>
           <p className="select-all break-all rounded-md bg-ink-50 px-3 py-2 font-mono text-[13px] text-ink-900">{token}</p>
@@ -150,8 +181,11 @@ export default function StepSync() {
         </div>
       )}
 
-      {!ios && !state.linked && !token && (
-        <Notice tone="info">지금은 아이폰만 연동돼요. 갤럭시는 준비 중이에요.</Notice>
+      {android && !token && (
+        <a href={APK_URL} download className="pill-action -ml-2.5 inline-block text-ink-900 underline">갤럭시 앱(움트다 걸음 수) 받기</a>
+      )}
+      {!ios && !android && !state.linked && !token && (
+        <Notice tone="info">아이폰은 단축어로, 갤럭시는 &lsquo;움트다 걸음 수&rsquo; 앱으로 연동해요. 휴대폰에서 이 화면을 열어 주세요.</Notice>
       )}
 
       <div className="flex gap-2">
@@ -168,7 +202,7 @@ export default function StepSync() {
         <ul className="space-y-1">
           <li>걸음 수는 내 화면에만 보여요. 운동 기록·순위·나무에는 아직 들어가지 않아요.</li>
           <li>같은 날 여러 번 보내면 가장 큰 숫자가 남아요. 단축어가 하루 빠져도 6일 전까지는 다시 보낼 수 있어요.</li>
-          <li>애플워치를 차면 워치 걸음도 건강 앱에서 합쳐져 들어와요.</li>
+          <li>애플워치·갤럭시 워치 걸음도 폰 건강 앱에서 합쳐져 들어와요(겹친 걸음은 한 번만 셈).</li>
         </ul>
       </InfoTip>
     </div>

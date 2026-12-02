@@ -68,6 +68,10 @@ check('내일 400', (await send(t1, { steps: 500, date: plus(today, 1) })).statu
 check('음수 400', (await send(t1, { steps: -5 })).status === 400)
 check('10만 초과 400', (await send(t1, { steps: 100001 })).status === 400)
 check('걸음 수 없음 400', (await send(t1, {})).status === 400)
+check('갤럭시 앱(source android) 저장', (await send(t1, { steps: 300, date: plus(today, -2), source: 'android' })).status === 200 &&
+  (await db.query('select source from step_logs where employee_id = $1 and day = $2', [s1.id, plus(today, -2)])).rows[0]?.source === 'android')
+check('모르는 source 는 ios-shortcut', (await send(t1, { steps: 9000, source: 'hack' })).status === 200 &&
+  (await db.query('select source from step_logs where employee_id = $1 and day = $2', [s1.id, today])).rows[0]?.source === 'ios-shortcut')
 
 g = await me('/api/me/steps')
 const by = Object.fromEntries((g.days || []).map((d) => [d.date, d.steps]))

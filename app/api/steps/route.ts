@@ -5,8 +5,8 @@ import { STEPS_NOT_READY, hashStepToken, parseStepDay, parseSteps, seoulDate } f
 
 export const dynamic = 'force-dynamic'
 
-// 걸음 수 받기 — 아이폰 단축어가 부릅니다(쿠키 없음, 연동 코드로 본인 확인).
-//  POST { steps, date? }  머리줄 Authorization: Bearer <연동 코드>  (또는 본문 token)
+// 걸음 수 받기 — 아이폰 단축어·갤럭시 앱(android/)이 부릅니다(쿠키 없음, 연동 코드로 본인 확인).
+//  POST { steps, date?, source? ('android'|그 밖은 ios-shortcut) }  머리줄 Authorization: Bearer <연동 코드>  (또는 본문 token)
 //  date 가 없으면 오늘(서울). 오늘~6일 전만 받음. 같은 날은 큰 값을 남김.
 // 화면 쿠키를 쓰지 않으므로 CSRF 헤더는 요구하지 않습니다(남의 사이트가 보내도 코드가 없으면 소용없음).
 const FAIL_PER_IP = { limit: 30, window: 600 }
@@ -18,7 +18,7 @@ export const POST = handle(async (req: NextRequest) => {
     return fail(429, '요청이 너무 많아요. 잠시 후 다시 시도해주세요.')
   }
 
-  const body = await readJson<{ steps?: unknown; date?: unknown; token?: unknown }>(req)
+  const body = await readJson<{ steps?: unknown; date?: unknown; token?: unknown; source?: unknown }>(req)
   const header = req.headers.get('authorization') ?? ''
   const token = (header.toLowerCase().startsWith('bearer ') ? header.slice(7) : typeof body?.token === 'string' ? body.token : '').trim()
   if (!token) return fail(401, '연동 코드가 없어요. 움트다 › 홈 › 걸음 수 연동에서 코드를 받아 단축어에 넣어 주세요.')
@@ -53,7 +53,7 @@ export const POST = handle(async (req: NextRequest) => {
   const kept = Math.max(steps, (before?.steps as number | undefined) ?? 0)
   const now = new Date().toISOString()
   const { error } = await db.from('step_logs').upsert(
-    { employee_id: employeeId, day, steps: kept, source: 'ios-shortcut', updated_at: now },
+    { employee_id: employeeId, day, steps: kept, source: body?.source === 'android' ? 'android' : 'ios-shortcut', updated_at: now },
     { onConflict: 'employee_id,day' },
   )
   if (error) throw new Error('STEP_SAVE_FAILED')
