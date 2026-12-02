@@ -24,9 +24,14 @@ function isIos() {
 function isAndroid() {
   return typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent)
 }
-/** 갤럭시 앱을 열면서 코드를 넘겨 줌(앱이 없으면 아무 일 없음) */
+/**
+ * 갤럭시 앱을 열면서 코드를 넘겨 줌.
+ * 앱이 아직 없으면 브라우저가 플레이스토어로 보내 "항목을 찾을 수 없음"이 뜨므로(스토어에 없는 앱),
+ * browser_fallback_url 로 APK 내려받기로 대신 보냄.
+ */
 function appLink(token: string) {
-  return `intent://link?code=${encodeURIComponent(token)}#Intent;scheme=umteuda;package=org.sgrh.umteuda.steps;end`
+  const fallback = typeof window !== 'undefined' ? `${window.location.origin}${APK_URL}` : APK_URL
+  return `intent://link?code=${encodeURIComponent(token)}#Intent;scheme=umteuda;package=org.sgrh.umteuda.steps;S.browser_fallback_url=${encodeURIComponent(fallback)};end`
 }
 function fmtWhen(iso: string) {
   return new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso))
