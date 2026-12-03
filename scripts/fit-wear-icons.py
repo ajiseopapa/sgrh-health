@@ -53,11 +53,13 @@ HEAD = {
 }
 # 모자: 가로 = 머리카락 폭 × w, 아래 끝 = 눈 위쪽 - gap(눈·안경을 가리지 않음). 위가 잘리면 줄임
 HATS = {
-  'hat_buckethat': dict(w=1.05, gap=14, src='hat-buckethat.webp'),
-  'hat_strawhat':  dict(w=1.18, gap=14, src='hat-strawhat.webp'),
+  # 12-03 TK: 버킷햇·밀짚모자는 머리카락이 모자 위·바깥으로 안 보일 만큼 키움(포니테일 윗부분 포함),
+  #   야구모자는 얼굴보다 커 보여 줄임, 비니는 세로를 90%로 납작하게(sy). 삐짐은 scratchpad hat_tune.py로 셈
+  'hat_buckethat': dict(w=1.12, gap=14, src='hat-buckethat.webp'),
+  'hat_strawhat':  dict(w=1.3, gap=14, src='hat-strawhat.webp'),
   'hat_hairband':  dict(w=0.86, gap=26, src='hat-hairband.webp'),
-  'hat_baseballcap': dict(w=1.02, gap=8, src='hat-baseballcap.webp'),  # 12-03 TK: 받은 그림으로 먼저 씀(디자이너 새 판 그림이 오면 바꿈)
-  'hat_beanie':      dict(w=1.04, gap=10, src='hat-beanie.webp'),
+  'hat_baseballcap': dict(w=0.94, gap=8, src='hat-baseballcap.webp'),  # 12-03 TK: 받은 그림으로 먼저 씀(디자이너 새 판 그림이 오면 바꿈)
+  'hat_beanie':      dict(w=1.06, gap=10, sy=0.9, src='hat-beanie.webp'),
   'effect_laurel': dict(w=1.0, gap=12),    # 머리에 얹은 월계관(아래 끝이 눈 위)
 }
 
@@ -81,8 +83,9 @@ def hat_layer(key, g):
   hw = h['r'] - h['l']; cx = (h['l'] + h['r']) / 2
   top = TOP if key.startswith('hat_') else 0  # 모자는 512×928, 월계관은 옛 판
   bottom = h['eye'] - t['gap'] + top
-  k = min(hw * t['w'] / ic.width, (bottom - 2) / ic.height)
-  ic = ic.resize((round(ic.width * k), round(ic.height * k)), Image.LANCZOS)
+  sy = t.get('sy', 1.0)  # 세로 배율(1보다 작으면 납작하게)
+  k = min(hw * t['w'] / ic.width, (bottom - 2) / (ic.height * sy))
+  ic = ic.resize((round(ic.width * k), round(ic.height * k * sy)), Image.LANCZOS)
   layer = Image.new('RGBA', (512, 768 + top), (0, 0, 0, 0))
   layer.alpha_composite(ic, (round(cx - ic.width / 2), bottom - ic.height))
   return layer
