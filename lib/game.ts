@@ -173,11 +173,47 @@ export function clothesLayers(c: Item, key: string | null | undefined): string[]
 export function characterLayers(key: string | null | undefined, _outfit: string | null | undefined, equipped: Equipped | null | undefined): string[] {
   const g = characterOf(key).key
   const c = CLOTHES_CHARS.has(g) ? wornClothes(equipped) : null // 옷 그림이 없는 캐릭터(단발녀)는 운동복
-  // 11-20 TK: 꾸미기(모자·안경·소품 등)는 중단 — 이미 입은 기록이 있어도 그리지 않음. 옷을 입었으면 그 옷 그림, 아니면 운동복
-  return c ? clothesLayers(c, g) : [characterSrc(g, DEFAULT_OUTFIT)]
+  if (c?.uniform) return clothesLayers(c, g) // 유니폼이면 꾸미기는 안 보임(11-20 TK)
+  // 12-02 TK: 꾸미기 다시 엶 — 새 그림이 있는 것(WEAR_READY)만 겹침. 가방(날개)은 몸 뒤, 나머지는 몸 위
+  const L = (s: Slot) => {
+    const it = itemByKey(equipped?.[s] ?? null)
+    return it && it.slot === s && WEAR_READY.has(it.key) ? [itemLayer(it, g)] : []
+  }
+  const back = itemByKey(equipped?.back ?? null)
+  const front = back && WEAR_FRONT.has(back.key) && WEAR_READY.has(back.key) ? [`/game/v22/wear/item-back-${back.id}-front-${g}.png`] : [] // 배낭 어깨끈(몸 앞)
+  // 모자 겹치기 규칙(12-02, 기준서 판 5 7절): 덮는 모자를 보이게 쓰면 모자용 머리(눌린 머리)를 몸 위에 덮고,
+  // 머리 장식·머리 위 특별(새싹·왕관)은 숨김. 착용 기록은 그대로라 모자를 벗으면 다시 보임
+  const hat = L('hat')
+  const covered = hat.length > 0 && COVER_HATS.has(equipped?.hat ?? '')
+  const headHat = covered && HEAD_HAT_READY.has(g) ? [`/game/v22/wear/head-hat-${g}.png`] : []
+  const hair = covered ? [] : L('hair')
+  const effect = covered && HAT_HIDES_EFFECT.has(equipped?.effect ?? '') ? [] : L('effect')
+  return [...L('back'), ...(c ? clothesLayers(c, g) : [characterSrc(g, DEFAULT_OUTFIT)]), ...headHat, ...front, ...L('face'), ...hair, ...hat, ...L('hand'), ...effect]
 }
-/** 지금 파는 옷(11-20 TK): 운동복(기본·무료) + 새 그림이 온 유니폼 4종만. 나머지는 새 그림이 오면 여기에 더함 */
-export const SHOP_KEYS = new Set<string>(['top_nurse', 'top_doctor', 'top_office', 'top_scrub', 'top_casualcoat'])
+/** 덮는 모자(머리 윗부분을 감쌈). 나머지 모자(헤어밴드·고양이 헤드폰)는 얹는 것 — 기준서 7-2 */
+export const COVER_HATS = new Set<string>(['hat_beanie', 'hat_baseballcap', 'hat_buckethat', 'hat_strawhat'])
+/** 모자용 머리 그림(head-hat-<g>.png)이 온 캐릭터. 그림이 오면 'm'·'f'·'b'를 넣음(design/hat-rule-2026-12-02/요청서.md) */
+export const HEAD_HAT_READY = new Set<string>([])
+/** 덮는 모자를 쓰면 숨기는 특별 아이템(머리 위에 얹는 것) — 기준서 7-4 */
+export const HAT_HIDES_EFFECT = new Set<string>(['effect_sprout', 'effect_crown'])
+/**
+ * 꾸미기 중 덧입히기 그림이 새 아이콘(v9)과 같은 것(12-02 TK, scripts/fit-wear-icons.py, 남·여·단발녀 3벌).
+ * 배낭·크로스백·청진기·수건·야구모자는 디자이너가 그린 '입은 모양'(design/wear-worn-2026-12-02)으로 만듦.
+ * 고양이 헤드폰은 입은 모양이 오면 여기에 더함(design/wear-redraw-2026-12-02)
+ * 모자 5종(헤어밴드·버킷햇·밀짚모자·야구모자·비니)은 12-03 받은 그림으로 512×928 판(기준서 판 6, 머리 위 빈칸 160px)에 만듦
+ */
+export const WEAR_READY = new Set<string>([
+  'hat_hairband', 'hat_buckethat', 'hat_strawhat', 'hat_baseballcap', 'hat_beanie',
+  'hair_greenribbon', 'hair_creamribbon', 'hair_whiteflower', 'hair_pinkflower', 'hair_hairpins', 'hair_sproutclip',
+  'face_mask', 'face_blush', 'face_bandage', 'face_glasses', 'face_roundglasses', 'face_sunglasses',
+  'back_wings', 'back_greenbackpack',
+  'hand_idbadge', 'hand_crossbodybag', 'hand_stethoscope', 'hand_towel', 'hand_pen', 'hand_waterbottle', 'hand_clipboard', 'hand_drawstringbag', 'hand_waistbag', 'hand_smartwatch',
+  'effect_sprout', 'effect_sparkles', 'effect_laurel', 'effect_crown',
+])
+/** 몸 뒤 그림 말고 몸 앞에 한 장 더 그리는 것(item-back-<이름>-front-<m|f|b>.png) */
+export const WEAR_FRONT = new Set<string>(['back_greenbackpack'])
+/** 지금 파는 옷(11-20 TK): 운동복(기본·무료) + 새 그림이 온 유니폼. 12-02부터 꾸미기(WEAR_READY)도 */
+export const SHOP_KEYS = new Set<string>(['top_nurse', 'top_doctor', 'top_office', 'top_scrub', 'top_casualcoat', ...WEAR_READY])
 /** 아이템 상점(해금·장착) 화면 노출. PM 결정(11-13)으로 보류 — 후속 버전에서 true. 서버 기능·DB·구매 기록은 그대로 둠 */
 export const SHOW_ITEM_SHOP = false
 /** 캐릭터 옷 화면. 11-20 TK: 운동복 + 유니폼(SHOP_KEYS)만 열고 꾸미기는 중단 */

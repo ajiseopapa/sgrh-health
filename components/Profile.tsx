@@ -29,9 +29,9 @@ export function ProfileAvatar({ emoji, size = 44 }: { emoji: string | null | und
 }
 
 /** 픽셀 캐릭터 그림. 64×96 원본을 정수배로만 키우고 줄여 픽셀이 뭉개지지 않게 함 */
-export function PixelCharacter({ charKey, outfit, equipped, scale = 2, className = '' }: { charKey: string | null; outfit?: string | null; equipped?: Equipped | null; scale?: number; className?: string }) {
+export function PixelCharacter({ charKey, outfit, equipped, scale = 2, className = '', reserveTop = false }: { charKey: string | null; outfit?: string | null; equipped?: Equipped | null; scale?: number; className?: string; reserveTop?: boolean }) {
   const c = characterOf(charKey)
-  if (equipped && Object.values(equipped).some(Boolean)) return <CharacterFigure charKey={charKey} outfit={outfit} equipped={equipped} width={64 * scale} className={className} />
+  if (equipped && Object.values(equipped).some(Boolean)) return <CharacterFigure charKey={charKey} outfit={outfit} equipped={equipped} width={64 * scale} className={className} reserveTop={reserveTop} />
   return (
     <img src={characterSrc(charKey)} alt={`${c.name} 캐릭터`} width={64 * scale} height={96 * scale}
       className={`shrink-0 ${className}`} style={{ width: 64 * scale, height: 96 * scale }} />
@@ -133,7 +133,7 @@ export function ProfileEditor({ name, onEmoji, setup = false, inline = false, on
           {/* 캐릭터 */}
           <div className="flex items-end gap-5">
             {/* 처음 접속해 아직 안 골랐으면 큰 그림을 비워 둠(기본 캐릭터가 고른 것처럼 보이지 않게) */}
-            {!inline && (!setup || p.characterKey) && <PixelCharacter charKey={p.characterKey ?? DEFAULT_CHARACTER} outfit={p.outfitKey} equipped={p.equipped} scale={2} />}
+            {!inline && (!setup || p.characterKey) && <PixelCharacter charKey={p.characterKey ?? DEFAULT_CHARACTER} outfit={p.outfitKey} equipped={p.equipped} scale={2} reserveTop />}
             <div className="min-w-0 flex-1 pb-1">
               <p className="text-[18px] font-extrabold text-ink-900">{p.nameEmoji ? `${p.nameEmoji} ` : ''}{name}</p>
               <p className="mt-1 break-words text-[14px] text-ink-600">{p.message || '아직 한마디가 없어요.'}</p>
@@ -248,7 +248,7 @@ export function PeerSheet({ employeeId, name, onClose }: { employeeId: string | 
       {err ? <Notice tone="error">{err}</Notice> : !peer ? <Loading lines={2} /> : (
         <div className="flex flex-col items-center pb-2 pt-2 text-center">
           {peer.showCharacter
-            ? <PixelCharacter charKey={peer.character} outfit={peer.outfit} equipped={peer.equipped} scale={2} />
+            ? <PixelCharacter charKey={peer.character} outfit={peer.outfit} equipped={peer.equipped} scale={2} reserveTop />
             : <ProfileAvatar emoji={peer.emoji} size={96} />}
           <p className="mt-4 text-[20px] font-extrabold text-ink-900">{peer.showCharacter && peer.emoji ? `${peer.emoji} ` : ''}{name}</p>
           <p className={`mt-3 w-full break-words rounded-xl bg-ink-50 px-4 py-3 text-[15px] ${peer.message ? 'text-ink-900' : 'text-ink-500'}`}>

@@ -3,12 +3,13 @@
 #   쓰는 법:  python scripts/check-delivery.py <납품 폴더>
 #   결과:    화면에 요약 + <납품 폴더>/_검수결과.md + <납품 폴더>/_검수모음.png
 #
-# 검사 항목(전신 그림 512×768):
+# 검사 항목(전신 그림 512×928 — 기준서 판 6, 옛 512×768 위에 빈칸 160px):
 #   ① 파일 이름  look-<칸>-<키>-<m|f>.png 또는 char-<m|f>-workout.png, 키는 lib/game.ts 목록에 있어야 함
-#   ② 크기      512×768
+#   ② 크기      512×928 (옛 판 512×768이면 불통과로 알려 줌)
 #   ③ 반투명    반투명 픽셀 0개 (완전히 불투명하거나 완전히 투명)
-#   ④ 발        발바닥 마지막 줄 y=755
-#   ⑤ 머리      0~364행이 기준 머리(design/head-<m|f>-2026-11-20.png)와 픽셀까지 같음
+#   ④ 발        발바닥 마지막 줄 y=915
+#   ④-2 빈칸    위 0~159행은 비어 있음(모자·특별 칸만 예외)
+#   ⑤ 머리      160~524행이 기준 머리(옛 판 0~364행)(design/head-<m|f>-2026-11-20.png)와 픽셀까지 같음
 #               (모자·머리 장식·안경·특별·조리복은 머리를 덮으므로 '예외'로 표시만)
 #   ⑥ 떠 있는 점 몸에서 떨어진 50픽셀 미만 조각 0개
 # 사람 눈으로 봐야 하는 것(번짐, 디자인, 사원증 유무)은 검사하지 못합니다. 모음 그림으로 확인하세요.
@@ -21,9 +22,11 @@ from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage
 
 ROOT = Path(__file__).resolve().parent.parent
-HEAD_ROWS = 365
-FOOT_Y = 755
-SIZE = (512, 768)
+TOP = 160  # 판 6: 머리 위 빈칸(모자 자리)
+HEAD_ROWS = 365  # 머리 줄 수. 새 판에선 TOP~TOP+364행
+FOOT_Y = 755 + TOP
+SIZE = (512, 768 + TOP)
+TOP_SLOTS = {'hat', 'effect'}  # 위 빈칸에 그려도 되는 칸
 HEAD_COVER_SLOTS = {'hat', 'hair', 'face', 'effect'}  # 머리를 덮어도 되는 칸
 HEAD_COVER_KEYS = {'top_chef'}                         # 조리모
 
@@ -63,7 +66,8 @@ def check(path, keys, heads):
     rows.append(('이름', name_err is None, name_err or ''))
     im = Image.open(path)
     a = np.array(im.convert('RGBA'))
-    rows.append(('크기', im.size == SIZE, f'{im.size[0]}×{im.size[1]}' if im.size != SIZE else ''))
+    old = im.size == (512, 768)
+    rows.append(('크기', im.size == SIZE, (f'{im.size[0]}×{im.size[1]}' + (' (옛 판 — 위에 빈칸 160px를 붙여 512×928로)' if old else '')) if im.size != SIZE else ''))
     if im.size != SIZE:
         return rows
     al = a[..., 3]
@@ -72,17 +76,20 @@ def check(path, keys, heads):
     ys = np.where(al.any(1))[0]
     foot = int(ys.max()) if len(ys) else -1
     rows.append(('발', foot == FOOT_Y, f'마지막 줄 y={foot}' if foot != FOOT_Y else ''))
+    top_n = int((al[:TOP] > 0).sum())
+    top_ok = key and key.split('_')[0] in TOP_SLOTS
+    rows.append(('위 빈칸', None if top_ok else top_n == 0, ('예외(모자·특별) · ' if top_ok else '') + (f'0~{TOP - 1}행에 {top_n}픽셀' if top_n else '')))
     covers = key and (key.split('_')[0] in HEAD_COVER_SLOTS or key in HEAD_COVER_KEYS)
     if g not in heads or heads.get(g) is None:
         rows.append(('머리', False, '남녀(m/f)를 알 수 없거나 기준 머리 파일 없음'))
     else:
-        diff = np.abs(a[:HEAD_ROWS].astype(int) - heads[g]).max(-1) > 0
+        diff = np.abs(a[TOP:TOP + HEAD_ROWS].astype(int) - heads[g]).max(-1) > 0
         n = int(diff.sum())
         if covers:
             rows.append(('머리', None, f'예외(머리에 쓰는 것) · 다른 픽셀 {n}'))
         else:
             first = int(np.where(diff.any(1))[0].min()) if n else -1
-            rows.append(('머리', n == 0, f'다른 픽셀 {n}개 (처음 다른 줄 y={first})' if n else ''))
+            rows.append(('머리', n == 0, f'다른 픽셀 {n}개 (처음 다른 줄 y={first + TOP})' if n else ''))
     lab, cnt = ndimage.label(al > 0)
     sizes = ndimage.sum(np.ones_like(al), lab, range(1, cnt + 1)) if cnt else []
     spots = int((np.asarray(sizes) < 50).sum())
@@ -107,7 +114,7 @@ def main():
         bad = [f'{k}: {d}' for k, ok, d in r if ok is False]
         note = [f'{k}: {d}' for k, ok, d in r if ok is None]
         lines.append(f'| {p.relative_to(folder)} | {"✅" if not bad else "❌"} | {" · ".join(bad + note)} |')
-    lines += ['', '검사 항목: 이름 · 크기 512×768 · 반투명 0 · 발 y=755 · 머리 0~364행 기준과 같음 · 떠 있는 점 0',
+    lines += ['', '검사 항목: 이름 · 크기 512×928 · 반투명 0 · 발 y=915 · 위 0~159행 빈칸(모자·특별 예외) · 머리 160~524행 기준과 같음 · 떠 있는 점 0',
               '번짐·디자인·사원증은 `_검수모음.png`를 눈으로 확인하세요.']
     (folder / '_검수결과.md').write_text('\n'.join(lines), encoding='utf-8')
 
